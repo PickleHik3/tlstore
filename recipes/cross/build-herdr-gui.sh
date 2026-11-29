@@ -274,6 +274,13 @@ unset LIBGL_KOPPER_DISABLE
 if [ -z "${DISPLAY:-}" ] && [ -S "$USR/tmp/.X11-unix/X0" ]; then
   export DISPLAY=:0
 fi
+# Touch reaches the app only through X11: its Wayland side reads no touch at all, so a launcher
+# terminal opened while Linux windows run (WAYLAND_DISPLAY and DISPLAY both set) started it on
+# Wayland, where a tap or a drag did nothing. With an X server to draw on it stays off Wayland: an
+# empty name, which the app takes as none (unset, libwayland would still find wayland-0).
+if [ -n "${DISPLAY:-}" ]; then
+  export WAYLAND_DISPLAY=
+fi
 # The app looks for the display's socket under TMPDIR, and a launcher terminal's TMPDIR is a
 # folder in HOME, where there is none: the clipboard's own connection then times out and the app
 # stops. Point it at the tmp the socket is in. (The socket is what is tested: an empty .X11-unix

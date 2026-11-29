@@ -4978,6 +4978,13 @@ for ng_entry in "${ng_shells[@]}"; do
     expect_status "an item that fails does not stop the app" 0
     expect_content "the app ran" "$NG/ran" "ran again"
     if [ -z "$OUT" ]; then pass; else fail "and nothing from the item is printed"; fi
+    # Touch works only on the app's X11 side: with a DISPLAY it is kept off Wayland.
+    printf '#!/bin/sh\nprintf "%%s|%%s" "${WAYLAND_DISPLAY-unset}" "${DISPLAY-unset}" > "%s/env"\n' "$NG" > "$NG/lib/herdr-gui/libexec/herdr-app"
+    rm -rf "$NG/lib/herdr-nightglass"
+    env -i PATH="$PATH" HOME="$NG/home" PREFIX="$NG/usr" DISPLAY=:1 WAYLAND_DISPLAY=wayland-0 "${SHCMD[@]}" "$NG/lib/herdr-gui/bin/herdr-app" >/dev/null 2>&1
+    expect_content "with DISPLAY set, WAYLAND_DISPLAY is emptied" "$NG/env" "|:1"
+    env -i PATH="$PATH" HOME="$NG/home" PREFIX="$NG/usr" WAYLAND_DISPLAY=wayland-0 "${SHCMD[@]}" "$NG/lib/herdr-gui/bin/herdr-app" >/dev/null 2>&1
+    expect_content "with no X server, WAYLAND_DISPLAY is kept" "$NG/env" "wayland-0|unset"
     rm -rf "$NG"
 done
 
