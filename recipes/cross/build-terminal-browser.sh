@@ -47,9 +47,9 @@
 set -euo pipefail
 
 TB_UPSTREAM=v0.16.1                 # the upstream release the fork's tl branch is built on
-TB_VERSION=$TB_UPSTREAM+9ab31f8     # ... plus the fork's commit
+TB_VERSION=$TB_UPSTREAM+3d0cee3     # ... plus the fork's commit
 TB_URL="https://github.com/PickleHik3/terminal-browser.git"
-TB_COMMIT="9ab31f893915005202491bc64d39522133380ee1"   # tl: v0.16.1 (a47886a) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive (CLI and daemon stamp the same binary)
+TB_COMMIT="3d0cee379bcf0f16fedf4cbcb4c259310fabeb93"   # tl: v0.16.1 (a47886a) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine) (CLI and daemon stamp the same binary)
 TB_PNPM=10.13.1
 AB_VERSION=v0.38.1
 AB_URL="https://github.com/vercel-labs/agent-browser.git"
