@@ -46,10 +46,10 @@
 # NDK, Node 22 or later, pnpm 10.13.1 (the fork's packageManager), git, curl, GNU tar, gzip.
 set -euo pipefail
 
-TB_UPSTREAM=v0.16.1                 # the upstream release the fork's tl branch is built on
-TB_VERSION=$TB_UPSTREAM+3d0cee3     # ... plus the fork's commit
+TB_UPSTREAM=v0.16.4                 # the upstream release the fork's tl branch is built on
+TB_VERSION=$TB_UPSTREAM+cebefeb     # ... plus the fork's commit
 TB_URL="https://github.com/PickleHik3/terminal-browser.git"
-TB_COMMIT="3d0cee379bcf0f16fedf4cbcb4c259310fabeb93"   # tl: v0.16.1 (a47886a) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine) (CLI and daemon stamp the same binary)
+TB_COMMIT="cebefeb54cbc5b019cbcc0af92c8473fb5c2ea07"   # tl: v0.16.4 and pixel v0.3.7 (48ee6cb) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), visibility reports (mode 2033), no browser import without its addon (CLI and daemon stamp the same binary)
 TB_PNPM=10.13.1
 AB_VERSION=v0.38.1
 AB_URL="https://github.com/vercel-labs/agent-browser.git"
