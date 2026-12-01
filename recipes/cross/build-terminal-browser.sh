@@ -290,6 +290,20 @@ PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 # holds its connection for as long as it runs, so the daemon outlives every page and exits a minute
 # after the last browser quits. libpulse finds the socket under $XDG_RUNTIME_DIR, which changes
 # below, so the address is resolved here, before that.
+#
+# The launcher runs its own sound server and gives its shells PULSE_SERVER for it. A PULSE_SERVER
+# that does not answer (the launcher's sound was off when the shell started, or it stopped since)
+# is dropped, and the launcher's socket is tried before anything is started: a second daemon would
+# fight it for the speaker. Only with neither is a daemon of our own started.
+if [ -n "${PULSE_SERVER:-}" ] && command -v pactl >/dev/null 2>&1 \
+   && ! pactl info >/dev/null 2>&1; then
+  unset PULSE_SERVER
+fi
+LAUNCHER_PULSE="$PREFIX/var/run/termux-launcher/sound/native"
+if [ -z "${PULSE_SERVER:-}" ] && [ -S "$LAUNCHER_PULSE" ] \
+   && PULSE_SERVER="unix:$LAUNCHER_PULSE" pactl info >/dev/null 2>&1; then
+  export PULSE_SERVER="unix:$LAUNCHER_PULSE"
+fi
 if [ -z "${PULSE_SERVER:-}" ] && command -v pulseaudio >/dev/null 2>&1; then
   pulseaudio --check 2>/dev/null || pulseaudio --start --exit-idle-time=60 >/dev/null 2>&1
   PULSE_SOCKET="$(pactl info 2>/dev/null | sed -n 's/^Server String: //p')"
