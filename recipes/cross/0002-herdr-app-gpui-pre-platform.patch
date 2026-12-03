@@ -1,46 +1,44 @@
-
 --- a/Cargo.toml	2006-07-24 04:21:28.000000000 +0300
-+++ b/Cargo.toml	2026-11-07 13:51:20.000000000 +0300
-@@ -81,7 +81,7 @@
++++ b/Cargo.toml	2026-12-03 20:51:47.178679259 +0300
+@@ -97,7 +97,7 @@
  default-features = false
  package = "gpui-pre"
  
--[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.gpui_linux]
-+[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.gpui_linux]
- version = "=0.3.8"
+-[target.'cfg(all(any(target_os = "linux", target_os = "freebsd"), not(target_env = "ohos")))'.dependencies.gpui_linux]
++[target.'cfg(all(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"), not(target_env = "ohos")))'.dependencies.gpui_linux]
+ version = "=0.3.14"
  default-features = false
  package = "gpui-pre-linux"
-@@ -93,7 +93,7 @@
- version = "=0.3.8"
- package = "gpui-pre-web"
+@@ -114,7 +114,7 @@
+ version = "=0.3.14"
+ package = "gpui-pre-ios"
  
 -[target.'cfg(target_os = "linux")'.dependencies.gpui_wgpu]
 +[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies.gpui_wgpu]
- version = "=0.3.8"
+ version = "=0.3.14"
  optional = true
  package = "gpui-pre-wgpu"
-
 --- a/src/gpui_platform.rs	2006-07-24 04:21:28.000000000 +0300
-+++ b/src/gpui_platform.rs	2026-11-07 13:51:20.000000000 +0300
-@@ -29,7 +29,7 @@
- /// It starts windowed in the process's own environment, or headless if that names no allowed
++++ b/src/gpui_platform.rs	2026-12-03 20:51:47.179391563 +0300
+@@ -27,7 +27,7 @@
  /// display server. Set another initial mode with [`gpui::Application::with_windowing`], and
  /// switch later with [`gpui::App::request_windowing`].
--#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-+#[cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))]
+ #[cfg(all(
+-    any(target_os = "linux", target_os = "freebsd"),
++    any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"),
+     not(target_env = "ohos")
+ ))]
  pub fn linux(allowed_modes: gpui::WindowingModes) -> gpui::Application {
-     gpui::Application::with_platform(gpui_linux::linux_platform(allowed_modes))
- }
-@@ -78,7 +78,7 @@
-         )
-     }
- 
--    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-+    #[cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))]
-     {
-         gpui_linux::current_platform(headless)
-     }
-@@ -117,13 +117,13 @@
+@@ -68,7 +68,7 @@
+                 .expect("failed to initialize Windows platform"),
+         ),
+         all(
+-            any(target_os = "linux", target_os = "freebsd"),
++            any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"),
+             not(target_env = "ohos")
+         ) => gpui_linux::current_platform(headless),
+         target_family = "wasm" => {
+@@ -108,13 +108,13 @@
          )))
      }
  

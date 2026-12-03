@@ -1,17 +1,17 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 39102fc..c9be02f 100644
+index 3f5ced4..90325d4 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -3265,8 +3265,6 @@ dependencies = [
+@@ -3253,8 +3253,6 @@ dependencies = [
  [[package]]
  name = "gpui-pre-platform"
- version = "0.3.8"
+ version = "0.3.14"
 -source = "registry+https://github.com/rust-lang/crates.io-index"
--checksum = "e200b7b78836f1a0fc70767d971768e88f29d8b91b697285c15fb8e373635a3e"
+-checksum = "86a2a4a341e905e5dfd6f128ff829509a4053f75e29aa34fa58537a0a3a03ed5"
  dependencies = [
   "anyhow",
   "console_error_panic_hook",
-@@ -3453,6 +3451,7 @@ dependencies = [
+@@ -3432,6 +3430,7 @@ dependencies = [
   "tiny-skia",
   "ttf-parser",
   "unicode-bidi",
@@ -19,7 +19,7 @@ index 39102fc..c9be02f 100644
   "unicode-segmentation",
   "web-sys",
   "wgpu",
-@@ -6516,6 +6515,7 @@ name = "quickjs-jit-sys"
+@@ -6561,6 +6560,7 @@ name = "quickjs-jit-sys"
  version = "0.12.11"
  source = "git+https://github.com/longbridge/quickjs-jit?rev=96593cd7a54440ac060a391b8baea7e9a3cf1393#96593cd7a54440ac060a391b8baea7e9a3cf1393"
  dependencies = [
@@ -27,7 +27,7 @@ index 39102fc..c9be02f 100644
   "cc",
  ]
  
-@@ -8962,8 +8962,6 @@ dependencies = [
+@@ -8894,8 +8894,6 @@ dependencies = [
  [[package]]
  name = "wayland-cursor"
  version = "0.31.14"
@@ -36,7 +36,7 @@ index 39102fc..c9be02f 100644
  dependencies = [
   "rustix",
   "wayland-client",
-@@ -9977,8 +9975,6 @@ dependencies = [
+@@ -9914,8 +9912,6 @@ dependencies = [
  [[package]]
  name = "x11rb-protocol"
  version = "0.13.2"
@@ -45,7 +45,7 @@ index 39102fc..c9be02f 100644
  
  [[package]]
  name = "x25519-dalek"
-@@ -10245,8 +10241,6 @@ dependencies = [
+@@ -10182,8 +10178,6 @@ dependencies = [
  [[package]]
  name = "zed-scap"
  version = "0.0.8-zed"
@@ -53,22 +53,22 @@ index 39102fc..c9be02f 100644
 -checksum = "b6b338d705ae33a43ca00287c11129303a7a0aa57b101b72a1c08c863f698ac8"
  dependencies = [
   "anyhow",
-  "cocoa 0.25.0",
+  "cocoa",
 diff --git a/Cargo.toml b/Cargo.toml
-index f935250..7ce9ea7 100644
+index 998e2b0..ef8c942 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -1,6 +1,6 @@
  [workspace]
- members = ["crates/ghostty-sys"]
--exclude = ["vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/taffy", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext"]
-+exclude = ["termux-vendor/gpui-pre-platform", "termux-vendor/x11rb-protocol", "termux-vendor/wayland-cursor", "termux-vendor/zed-scap", "vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/taffy", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext"]
+ members = ["crates/ghostty-sys", "crates/herdr-shell"]
+-exclude = ["crates/herdr-shell/rquickjs-compat", "vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext"]
++exclude = ["crates/herdr-shell/rquickjs-compat", "termux-vendor/gpui-pre-platform", "termux-vendor/x11rb-protocol", "termux-vendor/wayland-cursor", "termux-vendor/zed-scap", "vendor/gpui-kit", "vendor/gpui-pre", "vendor/gpui-pre-wgpu", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "vendor/quickjs-jit-runtime", "vendor/zed-xim", "vendor/xim-ctext"]
  resolver = "2"
  
  [workspace.package]
-@@ -47,13 +47,13 @@ gpui_platform = { package = "gpui-pre-platform", version = "=0.3.8", features =
- gpui = { package = "gpui-pre", version = "=0.3.8", features = ["test-support"] }
- gpui-shell = { path = "vendor/gpui-kit/crates/shell", features = ["render-test-support"] }
+@@ -48,13 +48,13 @@ gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features =
+ gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
+ herdr-shell = { path = "crates/herdr-shell", features = ["render-test-support"] }
  
 -[target.'cfg(target_os = "linux")'.dev-dependencies]
 +[target.'cfg(any(target_os = "linux", target_os = "android"))'.dev-dependencies]
@@ -79,12 +79,12 @@ index f935250..7ce9ea7 100644
  
 -[target.'cfg(target_os = "linux")'.dependencies]
 +[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
- gpui_linux = { package = "gpui-pre-linux", version = "=0.3.8", features = ["render-to-image"] }
+ gpui_linux = { package = "gpui-pre-linux", version = "=0.3.14", features = ["render-to-image"] }
  
  [target.'cfg(unix)'.dependencies]
-@@ -76,6 +76,11 @@ winresource = "0.1"
+@@ -77,6 +77,11 @@ winresource = "0.1"
  
- # gpui-shell's LLRT modules must share its quickjs-jit VM; gpui-kit's own workspace does the same.
+ # herdr-shell's LLRT modules must share its quickjs-jit VM.
  [patch.crates-io]
 +# Termux (Android target) port, see termux-vendor/
 +gpui-pre-platform = { path = "termux-vendor/gpui-pre-platform" }
@@ -151,11 +151,40 @@ index 63e6a1b..20cbcba 100644
      } else if Command::new("clang").arg("--version").output().is_err() {
          // With a clang installed, bindgen asks it for its own builtin headers,
          // which match its libclang; Zig's newer ones break older ones (Ubuntu
+diff --git a/crates/herdr-shell/Cargo.toml b/crates/herdr-shell/Cargo.toml
+index f13d095..4a0df7e 100644
+--- a/crates/herdr-shell/Cargo.toml
++++ b/crates/herdr-shell/Cargo.toml
+@@ -37,6 +37,8 @@ rquickjs = { package = "quickjs-jit", version = "0.12.11", git = "https://github
+     "macro",
+     "loader",
+     "jit-abi",
++    # Termux: no prebuilt bindings for the Android target, generate them.
++    "bindgen",
+ ], optional = true }
+ rquickjs-jit = { package = "quickjs-jit-runtime", version = "0.12.11", git = "https://github.com/longbridge/quickjs-jit", rev = "96593cd7a54440ac060a391b8baea7e9a3cf1393", features = ["compiler"], optional = true }
+ # The stdlib facade pins LLRT modules and shares our VM through rquickjs-compat.
+diff --git a/crates/herdr-shell/src/engine/quickjs/code_cache.rs b/crates/herdr-shell/src/engine/quickjs/code_cache.rs
+index 9624fce..407ef26 100644
+--- a/crates/herdr-shell/src/engine/quickjs/code_cache.rs
++++ b/crates/herdr-shell/src/engine/quickjs/code_cache.rs
+@@ -75,9 +75,9 @@ mod tests {
+     }
+     impl Tree {
+         fn new() -> Self {
+-            #[cfg(target_os = "linux")]
++            #[cfg(any(target_os = "linux", target_os = "android"))]
+             let scratch = std::path::PathBuf::from("/var/tmp");
+-            #[cfg(not(target_os = "linux"))]
++            #[cfg(not(any(target_os = "linux", target_os = "android")))]
+             let scratch = std::env::temp_dir();
+             let directory = tempfile::Builder::new()
+                 .prefix("shell-code-cache-")
 diff --git a/defaults/AGENTS.md b/defaults/AGENTS.md
-index 75ab98a..f62119e 100644
+index 7efcc65..eb82ab4 100644
 --- a/defaults/AGENTS.md
 +++ b/defaults/AGENTS.md
-@@ -290,6 +290,16 @@ Properties any node can have:
+@@ -340,6 +340,16 @@ Properties any node can have:
  - Root only: `"link_handlers": ["my-browser", "my-viewer"]` chooses which mods
    handle Ctrl-clicks (Cmd-clicks on macOS) in terminals, in order. Clone a
    shipped layout before adding link handlers.
@@ -173,11 +202,11 @@ index 75ab98a..f62119e 100644
    (Herdr's own and every `notify()`), in place of the shipped `toast`; an
    unknown mod logs a warning and falls back to `toast`. It gets the same
 diff --git a/defaults/herdr.d.ts b/defaults/herdr.d.ts
-index 2a179b2..36214b9 100644
+index f2fe5cf..8cb615b 100644
 --- a/defaults/herdr.d.ts
 +++ b/defaults/herdr.d.ts
-@@ -284,6 +284,14 @@ export function focused(): ({ space: string; tab: string; pane: string | null; t
- /** The shown layout (layouts/<name>.json). Its name is shared("layout").
+@@ -305,6 +305,14 @@ export function focused(): ({ space: string; tab: string; pane: string | null; t
+  *  Its name is shared("layout").
   *  Root `terminal_menu?: string` chooses a terminal right-click menu mod (default: "menu").
   *  Unknown names warn and fall back to "menu". This replaces the menu, not its items.
 + *  Root `toasts?: {over?: string; anchor?: "bottom-right" | "bottom-center" | "top-center" | "top-right";
@@ -189,13 +218,13 @@ index 2a179b2..36214b9 100644
 + *  the same props() and may close itself with closeOverlay(props().overlay). Unknown names warn
 + *  and fall back to "toast".
   *  Opens a pointer popup with mod.json overlay width/height (default 220×260).
-  *  Root `link_handlers?: string[]` selects terminal link mods in order. */
- export function layout(): unknown;
+  *  Root `link_handlers?: string[]` selects terminal link mods in order.
+  *  Root `options` declares options for Settings > Look in file order.
 diff --git a/src/commands.rs b/src/commands.rs
-index 0538156..9744ff1 100644
+index 2499c59..aa65498 100644
 --- a/src/commands.rs
 +++ b/src/commands.rs
-@@ -103,6 +103,9 @@ pub const COMMANDS: &[Command] = &[
+@@ -104,6 +104,9 @@ pub const COMMANDS: &[Command] = &[
      cmd("app.zoom_in", &[], "Make everything bigger."),
      cmd("app.zoom_out", &[], "Make everything smaller."),
      cmd("app.zoom_reset", &[], "Back to normal size."),
@@ -203,13 +232,13 @@ index 0538156..9744ff1 100644
 +    cmd("terminal.zoom_out", &[], "Make the terminals' text smaller."),
 +    cmd("terminal.zoom_reset", &[], "Back to the set text size in the terminals."),
      cmd("app.update", &[], "Restart into the update Herdr downloaded (your terminals keep running)."),
+     cmd("app.restart", &[], "Restart Herdr without requiring a downloaded update (your terminals keep running)."),
      cmd("app.quit", &[], "Quit (macOS)."),
-     cmd("app.hide", &[], "Hide the app (macOS)."),
 diff --git a/src/core_bin.rs b/src/core_bin.rs
-index ca8cd51..f82078b 100644
+index a0ce378..620178e 100644
 --- a/src/core_bin.rs
 +++ b/src/core_bin.rs
-@@ -211,6 +211,10 @@ fn login_path_answer(out: &str) -> Option<std::ffi::OsString> {
+@@ -235,6 +235,10 @@ fn login_path_answer(out: &str) -> Option<std::ffi::OsString> {
  /// Installs the core's latest release with its own installer (into
  /// ~/.local/bin, or HC_INSTALL_DIR), then finds it. Err: what went wrong.
  pub fn install() -> Result<PathBuf, String> {
@@ -218,10 +247,10 @@ index ca8cd51..f82078b 100644
 +        return Err("herdr-core comes with Herdr from tlstore: run `tlstore install herdr-gui`".into());
 +    }
      let releases = std::env::var("HERDR_RELEASES_URL").unwrap_or_else(|_| "https://releases.herdr.dev".into());
-     let mut cmd = if cfg!(windows) {
-         let mut c = crate::spawn::command("powershell");
+     if crate::wsl::active().is_some() {
+         return crate::wsl::install_core(&releases);
 diff --git a/src/files.rs b/src/files.rs
-index c2a22ac..bed322b 100644
+index be3653d..bbbb762 100644
 --- a/src/files.rs
 +++ b/src/files.rs
 @@ -156,7 +156,7 @@ const BATCH: std::time::Duration = std::time::Duration::from_millis(150);
@@ -233,7 +262,7 @@ index c2a22ac..bed322b 100644
  const MAX_DIRECTORIES: usize = 4096;
  
  fn folders() -> std::sync::MutexGuard<'static, std::collections::HashMap<PathBuf, Folder>> {
-@@ -226,7 +226,7 @@ fn reclaim_idle(all: &mut std::collections::HashMap<PathBuf, Folder>) {
+@@ -249,7 +249,7 @@ fn reclaim_idle(all: &mut std::collections::HashMap<PathBuf, Folder>) {
      });
  }
  
@@ -242,7 +271,7 @@ index c2a22ac..bed322b 100644
  mod linux {
      use super::*;
  
-@@ -289,11 +289,11 @@ mod linux {
+@@ -312,11 +312,11 @@ mod linux {
  }
  
  fn watch_directories(root: &Path) -> Result<HashSet<PathBuf>, String> {
@@ -256,7 +285,7 @@ index c2a22ac..bed322b 100644
      {
          Ok(HashSet::from([root.to_path_buf()]))
      }
-@@ -301,7 +301,7 @@ fn watch_directories(root: &Path) -> Result<HashSet<PathBuf>, String> {
+@@ -324,7 +324,7 @@ fn watch_directories(root: &Path) -> Result<HashSet<PathBuf>, String> {
  
  fn folder_watch_mode() -> RecursiveMode {
      // Inotify consumes a watch per directory; FSEvents and Windows recurse natively.
@@ -265,7 +294,7 @@ index c2a22ac..bed322b 100644
  }
  
  fn add_pending(pending: &mut HashSet<String>, root: &Path, paths: impl IntoIterator<Item = PathBuf>) {
-@@ -388,7 +388,7 @@ fn start_folder(root: &Path, generation: Arc<()>) -> Result<std::sync::mpsc::Sen
+@@ -411,7 +411,7 @@ fn start_folder(root: &Path, generation: Arc<()>) -> Result<std::sync::mpsc::Sen
                  pending.clear();
                  pending.insert(root.to_string_lossy().into_owned());
              }
@@ -274,7 +303,7 @@ index c2a22ac..bed322b 100644
                  // Rescan off the notify callback thread: adding watches blocks on it.
                  match watch_directories(&root) {
                      Ok(next) => {
-@@ -695,7 +695,7 @@ mod tests {
+@@ -718,7 +718,7 @@ mod tests {
          }
      }
  
@@ -283,7 +312,7 @@ index c2a22ac..bed322b 100644
      #[test]
      fn git_ignored_directories_are_pruned_but_tracked_files_and_refs_stay_watched() {
          let root = test_repo("ignore");
-@@ -717,7 +717,7 @@ mod tests {
+@@ -740,7 +740,7 @@ mod tests {
          std::fs::remove_dir_all(root).unwrap();
      }
  
@@ -292,7 +321,7 @@ index c2a22ac..bed322b 100644
      #[test]
      fn new_directories_and_changed_ignore_rules_update_live_watches() {
          use std::time::{Duration, Instant};
-@@ -870,7 +870,7 @@ mod tests {
+@@ -893,7 +893,7 @@ mod tests {
          std::fs::remove_dir_all(root).unwrap();
      }
  
@@ -301,7 +330,7 @@ index c2a22ac..bed322b 100644
      #[test]
      fn separate_git_metadata_is_watched_without_its_object_tree() {
          let root = test_repo("separate");
-@@ -885,7 +885,7 @@ mod tests {
+@@ -908,7 +908,7 @@ mod tests {
          std::fs::remove_dir_all(git).unwrap();
      }
  
@@ -310,7 +339,7 @@ index c2a22ac..bed322b 100644
      #[test]
      fn oversized_trees_reject_instead_of_silently_missing_nested_changes() {
          let root = std::env::temp_dir().join(format!("herdr-watch-limit-{}", std::process::id()));
-@@ -897,7 +897,7 @@ mod tests {
+@@ -920,7 +920,7 @@ mod tests {
          std::fs::remove_dir_all(root).unwrap();
      }
  
@@ -319,7 +348,7 @@ index c2a22ac..bed322b 100644
      #[test]
      fn native_recursive_backends_register_only_the_root() {
          let root = test_repo("native-recursive");
-@@ -920,7 +920,7 @@ mod tests {
+@@ -943,7 +943,7 @@ mod tests {
          assert_eq!(removed, directories);
      }
  
@@ -329,10 +358,10 @@ index c2a22ac..bed322b 100644
      fn exact_cap_counts_each_git_directory_once() {
          let root = test_repo("exact-cap");
 diff --git a/src/keys.rs b/src/keys.rs
-index ff6b2f4..ab546c9 100644
+index b2802fe..f5272c3 100644
 --- a/src/keys.rs
 +++ b/src/keys.rs
-@@ -263,6 +263,8 @@ pub fn install(bindings: Vec<KeyBinding>, cx: &mut App) {
+@@ -308,6 +308,8 @@ pub fn install(bindings: Vec<KeyBinding>, cx: &mut App) {
      cx.bind_keys([
          KeyBinding::new(ESCAPE_HATCH, ShellAction::new("app.reset"), None),
          KeyBinding::new("escape", ShellAction::new("overlay.close"), Some("Overlay")),
@@ -341,20 +370,20 @@ index ff6b2f4..ab546c9 100644
      ]);
      // The menu bar shows the keys it finds when it's built.
      #[cfg(target_os = "macos")]
-@@ -336,7 +338,7 @@ mod tests {
+@@ -407,7 +409,7 @@ mod tests {
          assert!(Keystroke::default().unshifted_key.is_none());
      }
  
 -    #[cfg(target_os = "linux")]
 +    #[cfg(any(target_os = "linux", target_os = "android"))]
-     #[test]
-     fn linux_help_binding_matches_shifted_slash() {
+     #[gpui::test]
+     fn linux_help_binding_matches_shifted_slash(cx: &mut gpui::TestAppContext) {
          // Linux reports Ctrl+Shift+/ as Ctrl+? without the Shift modifier.
 diff --git a/src/layout.rs b/src/layout.rs
-index f9dd7f1..823dc52 100644
+index c7d2107..bdddd35 100644
 --- a/src/layout.rs
 +++ b/src/layout.rs
-@@ -428,6 +428,37 @@ pub struct Node {
+@@ -593,6 +593,37 @@ pub struct Node {
      /// colors with alpha show the desktop through frosted glass.
      #[serde(default, skip_serializing_if = "is_false")]
      pub window_blur: bool,
@@ -391,8 +420,8 @@ index f9dd7f1..823dc52 100644
 +    pub max: Option<usize>,
  }
  
- #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-@@ -468,6 +499,7 @@ impl Node {
+ impl Serialize for Node {
+@@ -655,6 +686,7 @@ impl Node {
              toast: None,
              window_drag: false,
              window_blur: false,
@@ -401,10 +430,10 @@ index f9dd7f1..823dc52 100644
      }
  
 diff --git a/src/links.rs b/src/links.rs
-index 31b6068..ee12d49 100644
+index a8bfd68..79a3e55 100644
 --- a/src/links.rs
 +++ b/src/links.rs
-@@ -719,7 +719,7 @@ mod tests {
+@@ -819,7 +819,7 @@ mod tests {
          std::fs::remove_dir_all(dir).unwrap();
      }
  
@@ -414,10 +443,10 @@ index 31b6068..ee12d49 100644
      fn a_non_utf8_path_is_null_in_the_payload_and_exact_for_a_pass() {
          use std::os::unix::ffi::OsStringExt;
 diff --git a/src/mods.rs b/src/mods.rs
-index d027e43..48e89e6 100644
+index fcbe5c5..cee2554 100644
 --- a/src/mods.rs
 +++ b/src/mods.rs
-@@ -1971,7 +1971,7 @@ mod tests {
+@@ -2265,7 +2265,7 @@ mod tests {
  
      #[test]
      fn shared_bursts_persist_only_complete_snapshots_and_finish_at_final_state() {
@@ -426,7 +455,7 @@ index d027e43..48e89e6 100644
          let dir = root.join(format!("herdr-shared-stress-{}", std::process::id()));
          std::fs::create_dir_all(&dir).unwrap();
          let path = dir.join("shared.json");
-@@ -2012,7 +2012,7 @@ mod tests {
+@@ -2306,7 +2306,7 @@ mod tests {
  
      #[test]
      fn corrupt_shared_file_is_kept_before_starting_empty() {
@@ -476,7 +505,7 @@ index e4e3b23..f7d0100 100644
      use super::read;
      use std::io::{BufRead, BufReader, Write};
 diff --git a/src/programs.rs b/src/programs.rs
-index cc506be..6280cd2 100644
+index 1692d8a..801e257 100644
 --- a/src/programs.rs
 +++ b/src/programs.rs
 @@ -475,7 +475,7 @@ mod tests {
@@ -489,7 +518,7 @@ index cc506be..6280cd2 100644
          std::fs::create_dir_all(dir.join("rc")).unwrap();
          let script = |name: &str, body: &str| {
 diff --git a/src/settings.rs b/src/settings.rs
-index 74ac67e..d925014 100644
+index 426ac4b..8a7c3d3 100644
 --- a/src/settings.rs
 +++ b/src/settings.rs
 @@ -369,6 +369,10 @@ fn resolve(p: &Palette, overrides: &BTreeMap<String, String>) -> Theme {
@@ -503,7 +532,7 @@ index 74ac67e..d925014 100644
      pub sounds: Sounds,
      /// The herdr-core to use, when it isn't where Herdr looks (core_bin.rs).
      #[serde(skip_serializing_if = "Option::is_none")]
-@@ -457,10 +461,15 @@ fn is_true(b: &bool) -> bool {
+@@ -464,10 +468,15 @@ fn is_true(b: &bool) -> bool {
      *b
  }
  
@@ -518,8 +547,8 @@ index 74ac67e..d925014 100644
 +            terminal_zoom: 1.0,
              sounds: Sounds::default(),
              core: None,
-             font: None,
-@@ -507,6 +516,8 @@ pub struct Settings {
+             wsl: None,
+@@ -518,6 +527,8 @@ pub struct Settings {
      pub ui_font_size: f32,
      /// How big the whole app is drawn (1 = as designed). The zoom keys change it.
      pub zoom: f32,
@@ -528,7 +557,7 @@ index 74ac67e..d925014 100644
      /// The theme showing: a preset or a file in themes/.
      pub theme: String,
      /// The layout's theme for each appearance (the same one twice when it names one).
-@@ -562,6 +573,7 @@ impl Default for Settings {
+@@ -576,6 +587,7 @@ impl Default for Settings {
              ui_font_family: "Geist".into(),
              ui_font_size: 13.0,
              zoom: 1.0,
@@ -536,7 +565,7 @@ index 74ac67e..d925014 100644
              theme: DEFAULT_DARK.into(),
              theme_light: DEFAULT_LIGHT.into(),
              theme_dark: DEFAULT_DARK.into(),
-@@ -606,6 +618,7 @@ impl Settings {
+@@ -622,6 +634,7 @@ impl Settings {
              ui_font_family: look.ui_font.clone().or(person.ui_font.clone()).unwrap_or(d.ui_font_family),
              ui_font_size: d.ui_font_size,
              zoom: person.zoom,
@@ -544,7 +573,7 @@ index 74ac67e..d925014 100644
              theme: if dark { theme_dark.clone() } else { theme_light.clone() },
              theme_light,
              theme_dark,
-@@ -689,6 +702,8 @@ thread_local! {
+@@ -706,6 +719,8 @@ thread_local! {
  
  const ZOOM_MIN: f32 = 0.5;
  const ZOOM_MAX: f32 = 3.0;
@@ -553,7 +582,7 @@ index 74ac67e..d925014 100644
  
  pub fn get() -> Rc<Settings> {
      CURRENT.with(|c| c.borrow().0.clone())
-@@ -720,6 +735,9 @@ pub fn load_person() -> Result<Person, String> {
+@@ -769,6 +784,9 @@ fn parse_person(text: &str) -> Result<Person, String> {
      if !(ZOOM_MIN..=ZOOM_MAX).contains(&person.zoom) {
          return Err(format!("zoom {} is outside {ZOOM_MIN}..{ZOOM_MAX}", person.zoom));
      }
@@ -563,7 +592,7 @@ index 74ac67e..d925014 100644
      Ok(person)
  }
  
-@@ -805,7 +823,7 @@ fn system_text_scale() -> f32 {
+@@ -921,7 +939,7 @@ fn system_text_scale() -> f32 {
              .and_then(|o| o.split_whitespace().last().and_then(|h| u32::from_str_radix(h.trim_start_matches("0x"), 16).ok()))
              .map_or(1.0, |p| p as f32 / 100.0);
      }
@@ -572,7 +601,7 @@ index 74ac67e..d925014 100644
          return run("gsettings", &["get", "org.gnome.desktop.interface", "text-scaling-factor"]).and_then(|o| o.trim().parse().ok()).unwrap_or(1.0);
      }
      1.0
-@@ -828,8 +846,20 @@ pub fn z(v: f32) -> Pixels {
+@@ -944,8 +962,20 @@ pub fn z(v: f32) -> Pixels {
      px(v * zoom())
  }
  
@@ -617,10 +646,10 @@ index b3e2373..5b8fe94 100644
      fn rendered_rounded_corners_join_straight_lines() {
          use gpui::{prelude::*, *};
 diff --git a/src/terminal.rs b/src/terminal.rs
-index 31446ec..663972d 100644
+index 91127b0..ea00d31 100644
 --- a/src/terminal.rs
 +++ b/src/terminal.rs
-@@ -80,6 +80,10 @@ pub enum TerminalEvent {
+@@ -113,6 +113,10 @@ pub enum TerminalEvent {
      ContextMenu(Point<Pixels>),
      /// Something the person asked for failed: an error toast.
      Notice { title: String, body: String },
@@ -631,7 +660,7 @@ index 31446ec..663972d 100644
  }
  
  /// Rows of scrollback history as Ghostty's scrollbar reports them. `from_bottom`
-@@ -181,6 +185,10 @@ pub struct TerminalView {
+@@ -226,6 +230,10 @@ pub struct TerminalView {
      typed_at: Cell<Option<Instant>>,
      /// Scrolled this gesture, in lines, toward the next whole one.
      scrolled: Point<f32>,
@@ -642,7 +671,7 @@ index 31446ec..663972d 100644
      /// Search UI and query belong to this terminal view, not the window. Each
      /// terminal in a tab therefore keeps its own query and match position.
      search_open: bool,
-@@ -349,6 +357,8 @@ impl TerminalView {
+@@ -415,6 +423,8 @@ impl TerminalView {
              shown_in: Cell::new(0),
              typed_at: Cell::new(None),
              scrolled: point(0.0, 0.0),
@@ -651,7 +680,7 @@ index 31446ec..663972d 100644
              search_open: false,
              search_keys: false,
              search_query: String::new(),
-@@ -574,11 +584,11 @@ impl TerminalView {
+@@ -645,11 +655,11 @@ impl TerminalView {
                          if let Some(text) = clipboard {
                              cx.write_to_clipboard(ClipboardItem::new_string(text));
                          }
@@ -665,7 +694,7 @@ index 31446ec..663972d 100644
                          let _ = primary;
                          if let Some(ch) = g.channel {
                              g.core.credit(ch, bytes.len());
-@@ -839,13 +849,13 @@ impl TerminalView {
+@@ -955,13 +965,13 @@ impl TerminalView {
              return false;
          };
          cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
@@ -681,11 +710,11 @@ index 31446ec..663972d 100644
          if let Some(text) = self.grid.borrow().vt.selection_text() {
              _cx.write_to_primary(ClipboardItem::new_string(text));
          }
-@@ -1039,8 +1049,33 @@ impl TerminalView {
-         }
+@@ -1175,8 +1185,33 @@ impl TerminalView {
+         false
      }
  
--    fn scroll(&mut self, ev: &ScrollWheelEvent, _w: &mut Window, cx: &mut Context<Self>) {
+-    fn scroll(&mut self, ev: &ScrollEvent, _w: &mut Window, cx: &mut Context<Self>) {
 +    /// Pinch: pinching out makes the text bigger. `delta` is the change of the scale since the
 +    /// last event, so they add up to the gesture's scale.
 +    fn pinch(&mut self, ev: &PinchEvent, cx: &mut Context<Self>) {
@@ -700,7 +729,7 @@ index 31446ec..663972d 100644
 +        }
 +    }
 +
-+    fn scroll(&mut self, ev: &ScrollWheelEvent, w: &mut Window, cx: &mut Context<Self>) {
++    fn scroll(&mut self, ev: &ScrollEvent, w: &mut Window, cx: &mut Context<Self>) {
 +        cx.stop_propagation();
 +        // Ctrl+wheel resizes the text, unless the program has the mouse.
 +        if ev.modifiers.control && !self.grid.borrow().vt.mouse_tracking() {
@@ -716,17 +745,17 @@ index 31446ec..663972d 100644
          let mut g = self.grid.borrow_mut();
          let steps = scroll_delta_steps(&mut self.scrolled, ev.delta, ev.touch_phase, g.cell, g.vt.cols, g.vt.rows, crate::settings::get().terminal_scroll_speed);
          let n = steps.y.unsigned_abs() as usize;
-@@ -2533,7 +2568,9 @@ impl Render for TerminalView {
+@@ -3254,7 +3289,9 @@ impl Render for TerminalView {
              .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.dropped(paths.paths().to_vec(), cx)))
              .on_drop(cx.listener(Self::dropped_from_mod))
-             .on_scroll_wheel(cx.listener(Self::scroll))
+             .on_scroll(cx.listener(Self::scroll))
 +            .on_pinch(cx.listener(|this, ev: &PinchEvent, _, cx| this.pinch(ev, cx)))
              .when(self.link.is_some(), |d| d.cursor_pointer())
 +            .when(self.link.is_none(), |d| d.cursor_text())
              .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                  if !hovered {
                      this.grid.borrow_mut().hover = None;
-@@ -2603,7 +2640,7 @@ impl Render for TerminalView {
+@@ -3312,7 +3349,7 @@ impl Render for TerminalView {
              .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, _, _cx| {
                  if !this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers) {
                      // macOS has no PRIMARY selection, so an unclaimed middle-click does nothing.
@@ -735,7 +764,7 @@ index 31446ec..663972d 100644
                      if let Some(text) = _cx.read_from_primary().and_then(|item| item.text()).filter(|text| !text.is_empty()) {
                          let bytes = this.grid.borrow().vt.paste_bytes(&text);
                          this.send(&bytes);
-@@ -3241,7 +3278,7 @@ mod tests {
+@@ -3988,7 +4025,7 @@ mod tests {
              cx.write_to_clipboard(ClipboardItem::new_string("untouched".into()));
              terminal.selection_command("terminal.select", &serde_json::json!({"at": {"row": 0, "col": 1}, "mode": "line"}), cx).unwrap();
              assert_eq!(cx.read_from_clipboard().unwrap().text().as_deref(), Some("untouched"));
@@ -744,7 +773,7 @@ index 31446ec..663972d 100644
              assert_eq!(cx.read_from_primary().unwrap().text().as_deref(), Some("hello world"));
              assert!(terminal.copy(cx));
              assert_eq!(cx.read_from_clipboard().unwrap().text().as_deref(), Some("hello world"));
-@@ -3775,7 +3812,7 @@ mod tests {
+@@ -4555,7 +4592,7 @@ mod tests {
  
      // The native macOS text system is private to GPUI; creating MacPlatform here
      // requires the main thread. Exercise real shaping directly on Linux instead.
@@ -753,7 +782,7 @@ index 31446ec..663972d 100644
      #[test]
      fn ligatures_change_glyphs_without_moving_terminal_cells() {
          use super::*;
-@@ -3819,7 +3856,7 @@ mod tests {
+@@ -4599,7 +4636,7 @@ mod tests {
          crate::settings::set((*original).clone());
      }
  
@@ -762,8 +791,17 @@ index 31446ec..663972d 100644
      #[test]
      fn ghostty_cells_and_clusters_at_fractional_scales() {
          use super::*;
-@@ -3934,7 +3971,7 @@ mod tests {
+@@ -4714,7 +4751,7 @@ mod tests {
          }
+     }
+ 
+-    #[cfg(target_os = "linux")]
++    #[cfg(any(target_os = "linux", target_os = "android"))]
+     #[test]
+     fn kitty_images_stack_with_cell_backgrounds_and_glyphs_by_z() {
+         use super::*;
+@@ -4787,7 +4824,7 @@ mod tests {
+         }).unwrap();
      }
  
 -    #[cfg(target_os = "linux")]
@@ -771,7 +809,7 @@ index 31446ec..663972d 100644
      #[test]
      fn fallback_symbols_fit_their_terminal_cells_pixels() {
          use super::*;
-@@ -4159,11 +4196,11 @@ mod tests {
+@@ -5012,11 +5049,11 @@ mod tests {
          let drag = |root: &Entity<Root>, cx: &mut VisualTestContext| {
              root.update(cx, |root, cx| {
                  root.0.update(cx, |terminal, cx| {
@@ -785,7 +823,7 @@ index 31446ec..663972d 100644
                      assert_eq!(cx.read_from_primary().and_then(|item| item.text()), primary);
                      terminal.select(super::Select::Release, point(px(31.), px(1.)), cx);
                  });
-@@ -4179,15 +4216,15 @@ mod tests {
+@@ -5032,15 +5069,15 @@ mod tests {
          crate::settings::set(settings);
          cx.update(|_, app| {
              app.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
@@ -804,7 +842,7 @@ index 31446ec..663972d 100644
              assert_eq!(app.read_from_primary().unwrap().text().as_deref(), Some(selected.as_str()));
          });
          let selected = root.update(cx, |root, cx| {
-@@ -4200,7 +4237,7 @@ mod tests {
+@@ -5053,7 +5090,7 @@ mod tests {
          });
          cx.update(|_, app| {
              assert_eq!(app.read_from_clipboard().unwrap().text().as_deref(), Some(selected.as_str()));
@@ -814,10 +852,10 @@ index 31446ec..663972d 100644
              app.write_to_clipboard(ClipboardItem::new_string("unchanged".into()));
          });
 diff --git a/src/vt.rs b/src/vt.rs
-index 28bf756..1bfc37a 100644
+index 14c1416..0d25d3f 100644
 --- a/src/vt.rs
 +++ b/src/vt.rs
-@@ -423,7 +423,7 @@ unsafe extern "C" fn on_clipboard_write(_t: GhosttyTerminal, userdata: *mut c_vo
+@@ -458,7 +458,7 @@ unsafe extern "C" fn on_clipboard_write(_t: GhosttyTerminal, userdata: *mut c_vo
      }
      let slot = match request.location {
          GHOSTTY_CLIPBOARD_LOCATION_STANDARD => 0,
@@ -826,7 +864,7 @@ index 28bf756..1bfc37a 100644
          _ => return,
      };
      let text = if request.contents_len == 0 {
-@@ -2498,7 +2498,7 @@ mod tests {
+@@ -2777,7 +2777,7 @@ mod tests {
          assert_eq!(vt.selection_text(), None, "a plain click clears select-all too");
      }
  
@@ -835,7 +873,7 @@ index 28bf756..1bfc37a 100644
      #[test]
      #[ignore = "manual 64 MiB scrollback performance check"]
      fn select_all_large_scrollback() {
-@@ -2925,7 +2925,7 @@ mod tests {
+@@ -3220,7 +3220,7 @@ mod tests {
              assert_eq!(vt.take_clipboard(), [Some("hi".into()), None]);
          }
          vt.write(b"\x1b]52;p;aGk=\x07");
@@ -844,7 +882,7 @@ index 28bf756..1bfc37a 100644
          assert_eq!(vt.take_clipboard(), [None, expected]);
          for sequence in [b"\x1b]52;c;?\x07".as_slice(), b"\x1b]52;c;%%%\x07", b"\x1b]52;c;/w==\x07", b"\x1b]52;s;aGk=\x07"] {
              vt.write(sequence);
-@@ -2949,7 +2949,7 @@ mod tests {
+@@ -3244,7 +3244,7 @@ mod tests {
          vt.write(b"\x1b]52;c;YQ==\x07\x1b]52;c;\x07");
          assert_eq!(vt.take_clipboard(), [Some(String::new()), None]);
          vt.write(b"\x1b]52;p;\x1b\\");
@@ -854,10 +892,10 @@ index 28bf756..1bfc37a 100644
      }
  
 diff --git a/src/window.rs b/src/window.rs
-index 6372535..e4f6e5a 100644
+index 6ee39e0..4a9191d 100644
 --- a/src/window.rs
 +++ b/src/window.rs
-@@ -1609,6 +1609,20 @@ impl AppWindow {
+@@ -1791,6 +1791,20 @@ impl AppWindow {
                  }
                  TerminalEvent::SelectionChanged => this.publish_selection(&addr, window, cx),
                  TerminalEvent::Ended => this.terminal_ended(&block, window, cx),
@@ -878,7 +916,7 @@ index 6372535..e4f6e5a 100644
                  TerminalEvent::ContextMenu(at) => {
                      this.open_menu("pane", json!({ "pane": block.trim_end_matches(SWAP), "terminal": addr }), Some(*at), window, cx)
                  }
-@@ -3784,6 +3798,14 @@ impl AppWindow {
+@@ -4019,6 +4033,14 @@ impl AppWindow {
                  });
                  self.write_person(|p| p.zoom = zoom, window, cx);
              }
@@ -891,9 +929,9 @@ index 6372535..e4f6e5a 100644
 +                self.write_person(|p| p.terminal_zoom = zoom, window, cx);
 +            }
              "app.quit" => cx.quit(),
-             "app.update" => {
-                 match crate::update::apply() {
-@@ -4099,6 +4121,15 @@ impl AppWindow {
+             "app.update" | "app.restart" => {
+                 let updating = name == "app.update";
+@@ -4339,6 +4361,15 @@ impl AppWindow {
          } else {
              self.publish_shown_copies();
          }
@@ -909,7 +947,7 @@ index 6372535..e4f6e5a 100644
          cx.notify();
      }
  
-@@ -4230,6 +4261,7 @@ impl AppWindow {
+@@ -4470,6 +4501,7 @@ impl AppWindow {
              return json!({
                  "zoom": round(settings::zoom()),
                  "font_size": round(settings::font_size()),
@@ -917,7 +955,7 @@ index 6372535..e4f6e5a 100644
                  "ui_font_size": round(settings::ui_font_size()),
                  "space": self.model.active,
                  "tab": self.model.active_tab().map(|c| c.id.clone()),
-@@ -4947,11 +4979,43 @@ impl AppWindow {
+@@ -5389,11 +5421,43 @@ impl AppWindow {
          let mut toasts = Vec::new();
          let inset = settings::z(16.0);
          let gap = settings::z(8.0);
@@ -961,8 +999,8 @@ index 6372535..e4f6e5a 100644
 +            };
              let sized = |v: f32| v > 0.0 || o.kind != OverlayKind::Window;
              let content = match &o.layout {
-                 Some(l) => self.render_node(l, &HashSet::new(), None, rendered_dividers, cx),
-@@ -4969,7 +5033,7 @@ impl AppWindow {
+                 Some(l) => self.render_node(l, &HashSet::new(), None, corners::Scope::Disabled, rendered_dividers, cx),
+@@ -5411,7 +5475,7 @@ impl AppWindow {
                  .overflow_hidden()
                  .when(o.kind == OverlayKind::Toast && !fit_toast, |d| d.flex_none())
                  .when(fit_toast, |d| {
@@ -971,7 +1009,7 @@ index 6372535..e4f6e5a 100644
                          .max_w((viewport.width - inset * 2.0).max(px(1.0)))
                          .overflow_y_scroll()
                  })
-@@ -5015,10 +5079,17 @@ impl AppWindow {
+@@ -5457,10 +5521,17 @@ impl AppWindow {
                          div()
                              .absolute()
                              .inset_0()
@@ -991,7 +1029,7 @@ index 6372535..e4f6e5a 100644
                              }))
                              .child(position_popup(at, body))
                              .into_any_element(),
-@@ -5049,6 +5120,36 @@ impl AppWindow {
+@@ -5491,6 +5562,36 @@ impl AppWindow {
          let (update_pill_slot, update_pill) = self.render_update_pill(cx).map(|body| OverlaySlot::new(body, None)).unzip();
          // The padding gives the cards' shadows room while keeping their positions.
          let shadow = px(16.0);
@@ -1028,7 +1066,7 @@ index 6372535..e4f6e5a 100644
          windows.push(
              div().absolute().right(inset).bottom(inset)
                  .max_h((viewport.height - inset * 2.0).max(px(0.0)))
-@@ -5973,7 +6074,7 @@ mod tests {
+@@ -6486,7 +6587,7 @@ mod tests {
      #[gpui::test]
      fn image_invalidation_drops_cached_atlas_tiles_without_loading_missing_assets(cx: &mut TestAppContext) {
          use gpui::{ImgResourceLoader, Resource};
@@ -1037,7 +1075,7 @@ index 6372535..e4f6e5a 100644
          let home = temp.join(format!("herdr-image-atlas-test-{}", std::process::id()));
          std::fs::create_dir_all(&home).unwrap();
          let file = home.join("image.gif");
-@@ -6061,7 +6162,7 @@ mod tests {
+@@ -6574,7 +6675,7 @@ mod tests {
                  encoder.encode_frame(image::Frame::new(image::RgbaImage::from_pixel(2, 2, image::Rgba(color)))).unwrap();
              }
          }
@@ -1046,7 +1084,7 @@ index 6372535..e4f6e5a 100644
          let dir = temp.join(format!("herdr-many-images-{}", std::process::id()));
          std::fs::create_dir_all(&dir).unwrap();
          let sources: Vec<_> = (0..24).map(|id| {
-@@ -6154,7 +6255,7 @@ mod tests {
+@@ -6667,7 +6768,7 @@ mod tests {
                  element
              }
          }
@@ -1055,7 +1093,7 @@ index 6372535..e4f6e5a 100644
          let home = temp.join(format!("herdr-image-release-test-{}", std::process::id()));
          std::fs::create_dir_all(&home).unwrap();
          let gif = home.join("animated.gif");
-@@ -6221,7 +6322,7 @@ mod tests {
+@@ -6734,7 +6835,7 @@ mod tests {
  
      #[test]
      fn directory_changes_include_nested_assets() {
@@ -1064,7 +1102,7 @@ index 6372535..e4f6e5a 100644
          let home = temp.join(format!("herdr-image-directory-test-{}", std::process::id()));
          std::fs::create_dir_all(home.join("mods/probe/nested")).unwrap();
          std::fs::write(home.join("mods/probe/nested/icon.svg"), "svg").unwrap();
-@@ -6301,7 +6402,7 @@ mod tests {
+@@ -6814,7 +6915,7 @@ mod tests {
      #[test]
      fn other_shells_run_the_command_on_the_app_path_then_return_to_the_shell() {
          use std::os::unix::fs::PermissionsExt;
@@ -1073,7 +1111,7 @@ index 6372535..e4f6e5a 100644
          let dir = temp.join(format!("herdr-other-shell-test-{}", std::process::id()));
          std::fs::create_dir_all(&dir).unwrap();
          // Stands in for nushell: it would fail on sh syntax, so it only records how it was started.
-@@ -6426,6 +6527,27 @@ mod tests {
+@@ -6939,6 +7040,27 @@ mod tests {
          assert_eq!(restored.terminal_menu.as_deref(), Some("personal-menu"));
      }
  
@@ -1102,10 +1140,10 @@ index 6372535..e4f6e5a 100644
      /// fresh app home: a window takes process-wide things (the app home, the
      /// mods' request channel) that tests beside it would otherwise share.
 diff --git a/vendor/gpui-kit/crates/base/Cargo.toml b/vendor/gpui-kit/crates/base/Cargo.toml
-index 3507dea..0701121 100644
+index 304033a..1884eb6 100644
 --- a/vendor/gpui-kit/crates/base/Cargo.toml
 +++ b/vendor/gpui-kit/crates/base/Cargo.toml
-@@ -75,7 +75,7 @@ objc2-foundation = { version = "0.3", features = ["NSGeometry", "NSString"] }
+@@ -82,7 +82,7 @@ objc2-foundation = { version = "0.3", features = ["NSGeometry", "NSString"] }
  # The reduced-motion preference (SystemParametersInfoW).
  windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
  
@@ -1115,10 +1153,10 @@ index 3507dea..0701121 100644
  # interface. The same version and features `gpui-pre-linux` already pulls in.
  ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
 diff --git a/vendor/gpui-kit/crates/base/src/input/base/state.rs b/vendor/gpui-kit/crates/base/src/input/base/state.rs
-index a0fd500..a63c162 100644
+index 99817fb..008437c 100644
 --- a/vendor/gpui-kit/crates/base/src/input/base/state.rs
 +++ b/vendor/gpui-kit/crates/base/src/input/base/state.rs
-@@ -200,9 +200,9 @@ pub(crate) fn init(cx: &mut App) {
+@@ -236,9 +236,9 @@ pub(crate) fn init(cx: &mut App) {
          KeyBinding::new("shift-right", SelectRight, Some(CONTEXT)),
          KeyBinding::new("shift-up", SelectUp, Some(CONTEXT)),
          KeyBinding::new("shift-down", SelectDown, Some(CONTEXT)),
@@ -1130,7 +1168,7 @@ index a0fd500..a63c162 100644
          KeyBinding::new("shift-alt-right", SelectRight, Some(CONTEXT)),
          // Avoid Ctrl+Alt+arrows on Linux, where desktops may reserve them.
          #[cfg(target_os = "macos")]
-@@ -237,11 +237,11 @@ pub(crate) fn init(cx: &mut App) {
+@@ -273,11 +273,11 @@ pub(crate) fn init(cx: &mut App) {
          KeyBinding::new("shift-cmd-left", SelectToStartOfLine, Some(CONTEXT)),
          #[cfg(target_os = "macos")]
          KeyBinding::new("shift-cmd-right", SelectToEndOfLine, Some(CONTEXT)),
@@ -1144,7 +1182,7 @@ index a0fd500..a63c162 100644
          KeyBinding::new("alt-shift-right", SelectToNextWordEnd, Some(CONTEXT)),
          #[cfg(not(target_os = "macos"))]
          KeyBinding::new("ctrl-shift-right", SelectToNextWordEnd, Some(CONTEXT)),
-@@ -2498,7 +2498,7 @@ impl<M: InputModeKind> InputBaseState<M> {
+@@ -2978,7 +2978,7 @@ impl<M: InputModeKind> InputBaseState<M> {
          // Multi-cursor placement, multi-line only.
          if self.is_multi_line() && event.button == MouseButton::Left {
              if event.modifiers.alt
@@ -1153,7 +1191,7 @@ index a0fd500..a63c162 100644
              {
                  // Alt+Shift starts a block; Linux also accepts Ghostty's Ctrl+Alt.
                  // Mark selecting so the drag handler extends the block.
-@@ -8526,7 +8526,7 @@ mod tests {
+@@ -11172,7 +11172,7 @@ mod tests {
                  shift: true,
                  ..Default::default()
              },
@@ -1162,7 +1200,7 @@ index a0fd500..a63c162 100644
              gpui::Modifiers {
                  alt: true,
                  control: true,
-@@ -8791,16 +8791,16 @@ mod tests {
+@@ -11507,16 +11507,16 @@ mod tests {
          cx.update(|window, cx| {
              view.input.update(cx, |state, cx| state.focus(window, cx));
          });
@@ -1183,7 +1221,7 @@ index a0fd500..a63c162 100644
          cx.simulate_keystrokes("ctrl-shift-left");
          cx.simulate_keystrokes("x");
          assert_cursors(&mut cx, &view.input, "one x|\none x|");
-@@ -8819,9 +8819,9 @@ mod tests {
+@@ -11535,9 +11535,9 @@ mod tests {
          cx.simulate_keystrokes("ctrl-alt-up");
          #[cfg(not(target_os = "windows"))]
          cx.simulate_keystrokes("alt-shift-up");
@@ -1195,7 +1233,7 @@ index a0fd500..a63c162 100644
          cx.simulate_keystrokes("alt-shift-right");
          view.input.read_with(&cx, |state, _| {
              assert_eq!(
-@@ -8833,9 +8833,9 @@ mod tests {
+@@ -11549,9 +11549,9 @@ mod tests {
                  vec![4..5, 1..2]
              );
          });
@@ -1208,10 +1246,10 @@ index a0fd500..a63c162 100644
          view.input.read_with(&cx, |state, _| {
              assert_eq!(
 diff --git a/vendor/gpui-kit/crates/base/src/input/editor/display_map/text_wrapper.rs b/vendor/gpui-kit/crates/base/src/input/editor/display_map/text_wrapper.rs
-index 4c59bf2..bce6342 100644
+index 53930aa..64fb477 100644
 --- a/vendor/gpui-kit/crates/base/src/input/editor/display_map/text_wrapper.rs
 +++ b/vendor/gpui-kit/crates/base/src/input/editor/display_map/text_wrapper.rs
-@@ -1092,11 +1092,11 @@ mod tests {
+@@ -1757,11 +1757,11 @@ mod tests {
      use super::*;
      use std::rc::Rc;
  
@@ -1225,7 +1263,7 @@ index 4c59bf2..bce6342 100644
      fn shaped_width(text: &str, font: &Font, font_size: Pixels, cx: &App) -> Pixels {
          gpui::WindowTextSystem::new(cx.text_system().clone())
              .layout_line(
-@@ -1118,7 +1118,7 @@ mod tests {
+@@ -1783,7 +1783,7 @@ mod tests {
      // Linux exposes its native text engine without creating a desktop window.
      // macOS platform creation requires the main thread, and Windows headless
      // mode uses NoopTextSystem rather than native shaping.
@@ -1234,7 +1272,7 @@ index 4c59bf2..bce6342 100644
      fn shaping_test_context() -> TestAppContext {
          let platform = gpui_platform::current_platform(true);
          TestAppContext::build_with_text_system(
-@@ -1128,7 +1128,7 @@ mod tests {
+@@ -1793,7 +1793,7 @@ mod tests {
          )
      }
  
@@ -1243,7 +1281,7 @@ index 4c59bf2..bce6342 100644
      #[test]
      fn production_wrap_keeps_shaped_cjk_latin_boundary_during_edits() {
          let cx = shaping_test_context();
-@@ -1164,7 +1164,7 @@ mod tests {
+@@ -1829,7 +1829,7 @@ mod tests {
          });
      }
  
@@ -1253,10 +1291,10 @@ index 4c59bf2..bce6342 100644
      fn production_wrap_preserves_words_and_complete_graphemes() {
          let cx = shaping_test_context();
 diff --git a/vendor/gpui-kit/crates/base/src/reduce_motion.rs b/vendor/gpui-kit/crates/base/src/reduce_motion.rs
-index fa94208..4cd2d28 100644
+index c51748b..f907b38 100644
 --- a/vendor/gpui-kit/crates/base/src/reduce_motion.rs
 +++ b/vendor/gpui-kit/crates/base/src/reduce_motion.rs
-@@ -141,7 +141,7 @@ mod platform {
+@@ -194,7 +194,7 @@ mod platform {
      pub(super) fn follow(_cx: &mut App) {}
  }
  
@@ -1265,7 +1303,7 @@ index fa94208..4cd2d28 100644
  mod platform {
      use ashpd::desktop::settings::{ReducedMotion, Settings};
      use futures::StreamExt as _;
-@@ -171,7 +171,7 @@ mod platform {
+@@ -224,7 +224,7 @@ mod platform {
      }
  }
  
@@ -1275,7 +1313,7 @@ index fa94208..4cd2d28 100644
      use gpui::App;
  
 diff --git a/vendor/gpui-kit/crates/fps/Cargo.toml b/vendor/gpui-kit/crates/fps/Cargo.toml
-index ee1e76d..fae02b5 100644
+index b7a2780..a39de61 100644
 --- a/vendor/gpui-kit/crates/fps/Cargo.toml
 +++ b/vendor/gpui-kit/crates/fps/Cargo.toml
 @@ -44,7 +44,7 @@ objc2-io-kit = { version = "0.3", default-features = false, features = [
@@ -1341,40 +1379,11 @@ index 2380810..367342d 100644
  mod platform {
      use super::*;
  
-diff --git a/vendor/gpui-kit/crates/shell/Cargo.toml b/vendor/gpui-kit/crates/shell/Cargo.toml
-index 247b164..4ae8af0 100644
---- a/vendor/gpui-kit/crates/shell/Cargo.toml
-+++ b/vendor/gpui-kit/crates/shell/Cargo.toml
-@@ -46,6 +46,8 @@ rquickjs = { package = "quickjs-jit", version = "0.12.11", git = "https://github
-     "macro",
-     "loader",
-     "jit-abi",
-+    # Termux: no prebuilt bindings for the Android target, generate them.
-+    "bindgen",
- ], optional = true }
- rquickjs-jit = { package = "quickjs-jit-runtime", version = "0.12.11", git = "https://github.com/longbridge/quickjs-jit", rev = "96593cd7a54440ac060a391b8baea7e9a3cf1393", features = ["compiler"], optional = true }
- # The stdlib facade pins LLRT modules and shares our VM through rquickjs-compat.
-diff --git a/vendor/gpui-kit/crates/shell/src/engine/quickjs/code_cache.rs b/vendor/gpui-kit/crates/shell/src/engine/quickjs/code_cache.rs
-index 9624fce..407ef26 100644
---- a/vendor/gpui-kit/crates/shell/src/engine/quickjs/code_cache.rs
-+++ b/vendor/gpui-kit/crates/shell/src/engine/quickjs/code_cache.rs
-@@ -75,9 +75,9 @@ mod tests {
-     }
-     impl Tree {
-         fn new() -> Self {
--            #[cfg(target_os = "linux")]
-+            #[cfg(any(target_os = "linux", target_os = "android"))]
-             let scratch = std::path::PathBuf::from("/var/tmp");
--            #[cfg(not(target_os = "linux"))]
-+            #[cfg(not(any(target_os = "linux", target_os = "android")))]
-             let scratch = std::env::temp_dir();
-             let directory = tempfile::Builder::new()
-                 .prefix("shell-code-cache-")
 diff --git a/vendor/gpui-pre-linux/Cargo.toml b/vendor/gpui-pre-linux/Cargo.toml
-index edb2939..f6e2686 100644
+index 7f49a43..16bf6ba 100644
 --- a/vendor/gpui-pre-linux/Cargo.toml
 +++ b/vendor/gpui-pre-linux/Cargo.toml
-@@ -82,21 +82,21 @@ name = "gpui_linux"
+@@ -86,22 +86,22 @@ name = "gpui_linux"
  path = "src/gpui_linux.rs"
  doctest = false
  
@@ -1386,6 +1395,7 @@ index edb2939..f6e2686 100644
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.accesskit_unix]
 +[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.accesskit_unix]
  version = "0.22"
+ optional = true
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.anyhow]
 +[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.anyhow]
@@ -1401,7 +1411,7 @@ index edb2939..f6e2686 100644
  version = "0.13"
  features = [
      "async-io",
-@@ -110,60 +110,60 @@ features = [
+@@ -113,58 +113,58 @@ features = [
  optional = true
  default-features = false
  
@@ -1420,7 +1430,7 @@ index edb2939..f6e2686 100644
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.collections]
 +[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.collections]
- version = "=0.3.8"
+ version = "=0.3.14"
  package = "gpui-pre-collections"
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.filedescriptor]
@@ -1434,25 +1444,25 @@ index edb2939..f6e2686 100644
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.gpui]
 +[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.gpui]
- version = "=0.3.8"
+ version = "=0.3.14"
  default-features = false
  package = "gpui-pre"
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.gpui_util]
 +[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.gpui_util]
- version = "=0.3.8"
+ version = "=0.3.14"
  package = "gpui-pre-util"
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.gpui_wgpu]
 +[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.gpui_wgpu]
- version = "=0.3.8"
+ version = "=0.3.14"
  features = ["font-kit"]
  optional = true
  package = "gpui-pre-wgpu"
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.http_client]
 +[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.http_client]
- version = "=0.3.8"
+ version = "=0.3.14"
  package = "gpui-pre-http-client"
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.libc]
@@ -1461,11 +1471,9 @@ index edb2939..f6e2686 100644
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.log]
 +[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.log]
- version = "0.4.16"
- features = [
-     "kv_unstable_serde",
-     "serde",
- ]
+ version = "0.4"
+ features = ["std"]
+ default-features = false
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.notify-rust]
 +[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.notify-rust]
@@ -1476,7 +1484,7 @@ index edb2939..f6e2686 100644
  version = "0.6"
  features = [
      "async-std",
-@@ -171,40 +171,40 @@ features = [
+@@ -172,44 +172,44 @@ features = [
  ]
  default-features = false
  
@@ -1523,19 +1531,15 @@ index edb2939..f6e2686 100644
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.uuid]
 +[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.uuid]
- version = "1.1.2"
- features = [
-     "v4",
-@@ -213,7 +213,7 @@ features = [
-     "serde",
- ]
+ version = "1.1"
+ features = ["serde"]
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.wayland-backend]
 +[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.wayland-backend]
  version = "0.3.15"
  features = [
      "client_system",
-@@ -222,15 +222,15 @@ features = [
+@@ -218,15 +218,15 @@ features = [
  ]
  optional = true
  
@@ -1554,7 +1558,7 @@ index edb2939..f6e2686 100644
  version = "0.32.9"
  features = [
      "client",
-@@ -239,17 +239,17 @@ features = [
+@@ -235,17 +235,17 @@ features = [
  ]
  optional = true
  
@@ -1575,7 +1579,7 @@ index edb2939..f6e2686 100644
  version = "0.13.1"
  features = [
      "allow-unsafe-code",
-@@ -263,7 +263,7 @@ features = [
+@@ -259,7 +259,7 @@ features = [
  ]
  optional = true
  
@@ -1584,13 +1588,13 @@ index edb2939..f6e2686 100644
  version = "0.4.0-zed"
  features = [
      "x11rb-xcb",
-@@ -272,7 +272,7 @@ features = [
+@@ -268,7 +268,7 @@ features = [
  optional = true
  package = "zed-xim"
  
 -[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.xkbcommon]
 +[target.'cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))'.dependencies.xkbcommon]
- version = "0.8.0"
+ version = "0.8"
  optional = true
  default-features = false
 diff --git a/vendor/gpui-pre-linux/src/gpui_linux.rs b/vendor/gpui-pre-linux/src/gpui_linux.rs
@@ -1604,11 +1608,11 @@ index a5390e7..3f81e1d 100644
  
  pub use linux::{current_platform, linux_platform};
 diff --git a/vendor/gpui-pre-linux/src/linux/platform.rs b/vendor/gpui-pre-linux/src/linux/platform.rs
-index ca2574c..bfbb397 100644
+index e2aa178..0d70a04 100644
 --- a/vendor/gpui-pre-linux/src/linux/platform.rs
 +++ b/vendor/gpui-pre-linux/src/linux/platform.rs
-@@ -77,7 +77,7 @@ pub(crate) struct PlatformHandlers {
- /// the client's event loop.
+@@ -78,7 +78,7 @@ pub(crate) struct PlatformHandlers {
+ /// A system power change, forwarded from D-Bus to the client's event loop.
  #[derive(Debug, Clone, Copy, PartialEq, Eq)]
  #[cfg_attr(
 -    not(all(target_os = "linux", any(feature = "wayland", feature = "x11"))),
@@ -1616,7 +1620,7 @@ index ca2574c..bfbb397 100644
      allow(dead_code)
  )]
  pub(crate) enum SystemPowerEvent {
-@@ -98,7 +98,7 @@ pub(crate) struct LinuxCommon {
+@@ -100,7 +100,7 @@ pub(crate) struct LinuxCommon {
      app_name: Option<String>,
      system_notifications: crate::linux::system_notifications::SystemNotificationState,
      #[cfg_attr(
@@ -1625,7 +1629,7 @@ index ca2574c..bfbb397 100644
          allow(dead_code)
      )]
      power_sender: Sender<SystemPowerEvent>,
-@@ -161,7 +161,7 @@ impl LinuxCommon {
+@@ -169,7 +169,7 @@ impl LinuxCommon {
  
      pub(crate) fn start_power_listener(&mut self) {
          if !self.power_listener_started {
@@ -1634,7 +1638,7 @@ index ca2574c..bfbb397 100644
              smol::spawn({
                  let power_sender = self.power_sender.clone();
                  async move {
-@@ -246,7 +246,7 @@ impl LinuxCommon {
+@@ -262,7 +262,7 @@ impl LinuxCommon {
      }
  }
  
@@ -1644,10 +1648,10 @@ index ca2574c..bfbb397 100644
      power_sender: Sender<SystemPowerEvent>,
  ) -> anyhow::Result<()> {
 diff --git a/vendor/gpui-pre-linux/src/linux/x11/client.rs b/vendor/gpui-pre-linux/src/linux/x11/client.rs
-index 0604143..238153a 100644
+index 96b4402..c3a9d51 100644
 --- a/vendor/gpui-pre-linux/src/linux/x11/client.rs
 +++ b/vendor/gpui-pre-linux/src/linux/x11/client.rs
-@@ -381,8 +381,15 @@ impl X11Connection {
+@@ -382,8 +382,15 @@ impl X11Connection {
              .context("DISPLAY is not valid UTF-8")?;
          let display_name =
              std::ffi::CString::new(display).context("X display name contains a NUL byte")?;
@@ -1665,7 +1669,7 @@ index 0604143..238153a 100644
          xcb_connection.prefetch_extension_information(xkb::X11_EXTENSION_NAME)?;
          xcb_connection.prefetch_extension_information(randr::X11_EXTENSION_NAME)?;
          xcb_connection.prefetch_extension_information(render::X11_EXTENSION_NAME)?;
-@@ -1520,6 +1527,62 @@ impl X11Client {
+@@ -1525,6 +1532,62 @@ impl X11Client {
                      phase: gpui::TouchPhase::Ended,
                  }));
              }
@@ -1728,7 +1732,7 @@ index 0604143..238153a 100644
              _ => {}
          };
  
-@@ -2128,6 +2191,11 @@ impl X11ClientState {
+@@ -2133,6 +2196,11 @@ impl X11ClientState {
                      }
                  }
              }
@@ -1740,7 +1744,7 @@ index 0604143..238153a 100644
              if errors.is_empty() {
                  Err(anyhow!(
                      "errors while loading cursor icons {:?}:\n{}",
-@@ -2609,6 +2677,49 @@ fn make_scroll_wheel_event(
+@@ -2615,6 +2683,49 @@ fn make_scroll_wheel_event(
      }
  }
  
@@ -1790,7 +1794,7 @@ index 0604143..238153a 100644
  fn create_invisible_cursor(
      connection: &XCBConnection,
  ) -> anyhow::Result<crate::linux::x11::client::xproto::Cursor> {
-@@ -3229,3 +3340,50 @@ mod tests {
+@@ -3235,3 +3346,50 @@ mod tests {
          assert_eq!(key_event_state.key_get_utf8(space), " ");
      }
  }
@@ -1842,10 +1846,10 @@ index 0604143..238153a 100644
 +    }
 +}
 diff --git a/vendor/gpui-pre-linux/src/linux/x11/window.rs b/vendor/gpui-pre-linux/src/linux/x11/window.rs
-index d14e94f..fe0c490 100644
+index 7101f6a..d91f423 100644
 --- a/vendor/gpui-pre-linux/src/linux/x11/window.rs
 +++ b/vendor/gpui-pre-linux/src/linux/x11/window.rs
-@@ -720,7 +720,16 @@ impl X11WindowState {
+@@ -725,7 +725,16 @@ impl X11WindowState {
                  | xinput::XIEventMask::BUTTON_PRESS
                  | xinput::XIEventMask::BUTTON_RELEASE
                  | xinput::XIEventMask::ENTER
@@ -1882,7 +1886,7 @@ index dfaa04d..a184501 100644
              let symbols = (|| {
                  Ok(Self {
 diff --git a/vendor/gpui-pre-wgpu/Cargo.toml b/vendor/gpui-pre-wgpu/Cargo.toml
-index fb74314..5e9dec6 100644
+index 95a5d0b..d9629a4 100644
 --- a/vendor/gpui-pre-wgpu/Cargo.toml
 +++ b/vendor/gpui-pre-wgpu/Cargo.toml
 @@ -68,6 +68,9 @@ package = "gpui-pre-collections"
@@ -1896,10 +1900,10 @@ index fb74314..5e9dec6 100644
  version = "0.2"
  
 diff --git a/vendor/gpui-pre-wgpu/src/cosmic_text_system.rs b/vendor/gpui-pre-wgpu/src/cosmic_text_system.rs
-index db6851a..393cfa0 100644
+index daf2238..48e2669 100644
 --- a/vendor/gpui-pre-wgpu/src/cosmic_text_system.rs
 +++ b/vendor/gpui-pre-wgpu/src/cosmic_text_system.rs
-@@ -144,6 +144,9 @@ impl CosmicTextSystem {
+@@ -151,6 +151,9 @@ impl CosmicTextSystem {
      }
  
      pub fn new(system_font_fallback: &str) -> Self {
@@ -1909,7 +1913,7 @@ index db6851a..393cfa0 100644
          let font_system = FontSystem::new();
  
          Self(RwLock::new(CosmicTextSystemState {
-@@ -2208,3 +2211,133 @@ mod tests {
+@@ -2324,3 +2327,133 @@ mod tests {
          assert!(spans.is_empty());
      }
  }
@@ -2044,12 +2048,12 @@ index db6851a..393cfa0 100644
 +    }
 +}
 diff --git a/vendor/gpui-pre-wgpu/src/wgpu_renderer.rs b/vendor/gpui-pre-wgpu/src/wgpu_renderer.rs
-index a700613..8dbaca5 100644
+index ca27d78..d4d9c21 100644
 --- a/vendor/gpui-pre-wgpu/src/wgpu_renderer.rs
 +++ b/vendor/gpui-pre-wgpu/src/wgpu_renderer.rs
-@@ -2696,10 +2696,10 @@ mod tests {
-         PolychromeSprite, Quad, Shadow, Size, SubpixelSprite, Underline, linear_color_stop,
-         linear_gradient,
+@@ -2656,10 +2656,10 @@ mod tests {
+         PathPaint, PathTile, Point, PolychromeSprite, Quad, Shadow, Size, SubpixelSprite,
+         Underline, linear_color_stop, linear_gradient,
      };
 -    #[cfg(target_os = "linux")]
 +    #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -2060,7 +2064,7 @@ index a700613..8dbaca5 100644
      fn device_size(width: i32, height: i32) -> Size<DevicePixels> {
          Size {
              width: DevicePixels(width),
-@@ -2707,7 +2707,7 @@ mod tests {
+@@ -2667,7 +2667,7 @@ mod tests {
          }
      }
  
@@ -2069,7 +2073,7 @@ index a700613..8dbaca5 100644
      fn solid_quad(x: f32, y: f32, width: f32, height: f32, color: Hsla) -> Quad {
          let bounds = Bounds {
              origin: Point {
-@@ -2733,7 +2733,7 @@ mod tests {
+@@ -2693,7 +2693,7 @@ mod tests {
  
      /// Channels are compared with a small tolerance so the assertions hold across
      /// drivers without pinning exact rasterizer output.
@@ -2078,7 +2082,7 @@ index a700613..8dbaca5 100644
      fn assert_pixel(image: &image::RgbaImage, x: u32, y: u32, expected: [u8; 4]) {
          let actual = image.get_pixel(x, y).0;
          assert!(
-@@ -2745,14 +2745,14 @@ mod tests {
+@@ -2705,14 +2705,14 @@ mod tests {
          );
      }
  
@@ -2097,7 +2101,7 @@ index a700613..8dbaca5 100644
      #[test]
      fn headless_renderer_draws_quads_with_distinct_colors() -> anyhow::Result<()> {
          let mut renderer = WgpuHeadlessRenderer::new()?;
-@@ -2770,7 +2770,7 @@ mod tests {
+@@ -2730,7 +2730,7 @@ mod tests {
          Ok(())
      }
  
@@ -2106,7 +2110,7 @@ index a700613..8dbaca5 100644
      #[test]
      fn headless_renderer_captures_each_requested_size() -> anyhow::Result<()> {
          let mut renderer = WgpuHeadlessRenderer::new()?;
-@@ -2796,7 +2796,7 @@ mod tests {
+@@ -2756,7 +2756,7 @@ mod tests {
          Ok(())
      }
  
@@ -2115,7 +2119,7 @@ index a700613..8dbaca5 100644
      #[test]
      fn headless_renderer_reuses_target_for_same_size() -> anyhow::Result<()> {
          let mut renderer = WgpuHeadlessRenderer::new()?;
-@@ -2819,7 +2819,7 @@ mod tests {
+@@ -2779,7 +2779,7 @@ mod tests {
          Ok(())
      }
  
@@ -2125,11 +2129,11 @@ index a700613..8dbaca5 100644
      fn headless_renderer_rejects_invalid_sizes() -> anyhow::Result<()> {
          let mut renderer = WgpuHeadlessRenderer::new()?;
 diff --git a/vendor/gpui-pre/Cargo.toml b/vendor/gpui-pre/Cargo.toml
-index 8dc7fe8..e0333ba 100644
+index e714e0b..30af1d1 100644
 --- a/vendor/gpui-pre/Cargo.toml
 +++ b/vendor/gpui-pre/Cargo.toml
-@@ -530,10 +530,10 @@ optional = true
- version = "2.5.0"
+@@ -592,10 +592,10 @@ optional = true
+ version = "2.5"
  default-features = false
  
 -[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies.libc]
@@ -2218,10 +2222,10 @@ index 136e31f..dcd5743 100644
      application
          .with_windowing(WindowingRequest::Headless)
 diff --git a/vendor/gpui-pre/src/app.rs b/vendor/gpui-pre/src/app.rs
-index 3731c7f..db643ea 100644
+index 8780dd1..32338f6 100644
 --- a/vendor/gpui-pre/src/app.rs
 +++ b/vendor/gpui-pre/src/app.rs
-@@ -1644,14 +1644,14 @@ impl App {
+@@ -2012,14 +2012,14 @@ impl App {
  
      /// Reads data from the primary selection buffer.
      /// Only available on Linux.
@@ -2239,10 +2243,10 @@ index 3731c7f..db643ea 100644
          self.platform.write_to_primary(item)
      }
 diff --git a/vendor/gpui-pre/src/gpui.rs b/vendor/gpui-pre/src/gpui.rs
-index d4da5aa..8057330 100644
+index abd966d..791245b 100644
 --- a/vendor/gpui-pre/src/gpui.rs
 +++ b/vendor/gpui-pre/src/gpui.rs
-@@ -39,7 +39,7 @@ pub mod profiler;
+@@ -71,7 +71,7 @@ mod hot_reload;
  #[cfg(any(
      test,
      target_os = "windows",
@@ -2251,49 +2255,29 @@ index d4da5aa..8057330 100644
      target_family = "wasm",
      feature = "test-support",
      feature = "bench-support"
-@@ -194,7 +194,7 @@ pub use keymap::*;
- pub use path_builder::*;
- pub use platform::*;
- pub use profiler::*;
+@@ -109,7 +109,7 @@ pub mod private {
+     pub use serde_json;
+ }
+ 
 -#[cfg(any(target_os = "windows", target_os = "linux", target_family = "wasm"))]
 +#[cfg(any(target_os = "windows", any(target_os = "linux", target_os = "android"), target_family = "wasm"))]
  pub use queue::{PriorityQueueReceiver, PriorityQueueSender};
- pub use refineable::*;
- pub use scene::*;
-diff --git a/vendor/gpui-pre/src/keymap/context.rs b/vendor/gpui-pre/src/keymap/context.rs
-index 27f361b..b5ce849 100644
---- a/vendor/gpui-pre/src/keymap/context.rs
-+++ b/vendor/gpui-pre/src/keymap/context.rs
-@@ -32,13 +32,13 @@ impl KeyContext {
-         let mut context = Self::default();
-         #[cfg(target_os = "macos")]
-         context.set("os", "macos");
--        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-+        #[cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))]
-         context.set("os", "linux");
-         #[cfg(target_os = "windows")]
-         context.set("os", "windows");
-         #[cfg(not(any(
-             target_os = "macos",
--            target_os = "linux",
-+            any(target_os = "linux", target_os = "android"),
-             target_os = "freebsd",
-             target_os = "windows"
-         )))]
+ 
+ pub use accesskit::{Action as AccessibleAction, Orientation, Role, Toggled};
 diff --git a/vendor/gpui-pre/src/platform.rs b/vendor/gpui-pre/src/platform.rs
-index fdafbcf..0587ae7 100644
+index 698363a..1d74b5b 100644
 --- a/vendor/gpui-pre/src/platform.rs
 +++ b/vendor/gpui-pre/src/platform.rs
-@@ -2,7 +2,7 @@ mod app_menu;
- mod keyboard;
+@@ -3,7 +3,7 @@ mod keyboard;
  mod keystroke;
+ mod platform_info;
  
 -#[cfg(all(target_os = "linux", feature = "wayland"))]
 +#[cfg(all(any(target_os = "linux", target_os = "android"), feature = "wayland"))]
  #[expect(missing_docs)]
  pub mod layer_shell;
  
-@@ -20,12 +20,12 @@ mod visual_test;
+@@ -21,12 +21,12 @@ mod visual_test;
  
  #[cfg(all(
      feature = "screen-capture",
@@ -2308,7 +2292,7 @@ index fdafbcf..0587ae7 100644
      feature = "screen-capture"
  ))]
  pub(crate) type PlatformScreenCaptureFrame = scap::frame::Frame;
-@@ -44,7 +44,7 @@ use crate::{
+@@ -45,7 +45,7 @@ use crate::{
      ShapedRun, SharedString, Size, SvgRenderer, SystemWindowTab, Task, Window, WindowControlArea,
      hash, point, px, size,
  };
@@ -2317,7 +2301,7 @@ index fdafbcf..0587ae7 100644
  use anyhow::bail;
  use anyhow::{Context as _, Result};
  use async_task::Runnable;
-@@ -170,7 +170,7 @@ impl ActivityGuard {
+@@ -207,7 +207,7 @@ impl ActivityGuard {
  // TODO(jk): return an enum instead of a string
  /// Return which compositor we're guessing we'll use.
  /// Does not attempt to connect to the given compositor.
@@ -2326,7 +2310,7 @@ index fdafbcf..0587ae7 100644
  #[inline]
  pub fn guess_compositor() -> &'static str {
      if std::env::var_os("ZED_HEADLESS").is_some() {
-@@ -187,7 +187,7 @@ pub fn guess_compositor() -> &'static str {
+@@ -224,7 +224,7 @@ pub fn guess_compositor() -> &'static str {
  /// While connected, programs the platform launches (for example to open a URL) get these
  /// variables instead of the ones this process started with. Apply
  /// [`App::graphical_environment`] to the programs an app launches, for the same reason.
@@ -2335,7 +2319,7 @@ index fdafbcf..0587ae7 100644
  #[derive(Clone, Debug, Default)]
  pub struct GraphicalEnvironment {
      /// `WAYLAND_DISPLAY`: a socket name relative to `xdg_runtime_dir`, or an absolute path.
-@@ -240,11 +240,11 @@ impl GraphicalEnvironment {
+@@ -287,11 +287,11 @@ impl GraphicalEnvironment {
  }
  
  /// The graphical session to connect to. Carries nothing yet on this platform.
@@ -2349,7 +2333,7 @@ index fdafbcf..0587ae7 100644
  impl GraphicalEnvironment {
      /// Returns the environment of this process's graphical session.
      pub fn detect() -> Self {
-@@ -264,7 +264,7 @@ pub enum WindowingRequest {
+@@ -316,7 +316,7 @@ pub enum WindowingRequest {
      Windowed(GraphicalEnvironment),
  }
  
@@ -2358,7 +2342,7 @@ index fdafbcf..0587ae7 100644
  impl GraphicalEnvironment {
      /// Reads the display variables from this process's environment.
      ///
-@@ -311,7 +311,7 @@ impl GraphicalEnvironment {
+@@ -376,7 +376,7 @@ impl GraphicalEnvironment {
      }
  }
  
@@ -2367,7 +2351,7 @@ index fdafbcf..0587ae7 100644
  bitflags::bitflags! {
      /// The windowing modes a platform may start in or switch to.
      #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-@@ -545,9 +545,9 @@ pub trait Platform: 'static {
+@@ -637,9 +637,9 @@ pub trait Platform: 'static {
          Task::ready(Ok(self.read_from_clipboard()))
      }
  
@@ -2379,7 +2363,7 @@ index fdafbcf..0587ae7 100644
      fn write_to_primary(&self, item: ClipboardItem);
  
      #[cfg(target_os = "macos")]
-@@ -800,7 +800,7 @@ impl WindowButton {
+@@ -930,7 +930,7 @@ impl WindowButton {
          }
      }
  
@@ -2388,7 +2372,7 @@ index fdafbcf..0587ae7 100644
      fn index(&self) -> usize {
          match self {
              WindowButton::Minimize => 0,
-@@ -825,7 +825,7 @@ pub struct WindowButtonLayout {
+@@ -955,7 +955,7 @@ pub struct WindowButtonLayout {
      pub right: [Option<WindowButton>; MAX_BUTTONS_PER_SIDE],
  }
  
@@ -2397,7 +2381,7 @@ index fdafbcf..0587ae7 100644
  impl WindowButtonLayout {
      /// Returns Zed's built-in fallback button layout for Linux titlebars.
      pub fn linux_default() -> Self {
-@@ -1280,7 +1280,7 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+@@ -1469,7 +1469,7 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
      }
      fn start_window_resize(&self, _edge: ResizeEdge) {}
      fn set_exclusive_zone(&self, _zone: Pixels) {}
@@ -2406,7 +2390,7 @@ index fdafbcf..0587ae7 100644
      fn set_exclusive_edge(&self, _edge: layer_shell::Anchor) {}
      fn set_input_region(&self, _region: Option<&[Bounds<Pixels>]>) {}
      fn window_decorations(&self) -> Decorations {
-@@ -1923,7 +1923,7 @@ pub struct AtlasTextureId {
+@@ -2117,7 +2117,7 @@ pub struct AtlasTextureId {
  #[repr(C)]
  #[cfg_attr(
      all(
@@ -2415,7 +2399,7 @@ index fdafbcf..0587ae7 100644
          not(any(feature = "x11", feature = "wayland"))
      ),
      allow(dead_code)
-@@ -1961,7 +1961,7 @@ pub struct PlatformInputHandler {
+@@ -2156,7 +2156,7 @@ pub struct PlatformInputHandler {
  #[expect(missing_docs)]
  #[cfg_attr(
      all(
@@ -2424,7 +2408,7 @@ index fdafbcf..0587ae7 100644
          not(any(feature = "x11", feature = "wayland"))
      ),
      allow(dead_code)
-@@ -1990,7 +1990,7 @@ impl PlatformInputHandler {
+@@ -2202,7 +2202,7 @@ impl PlatformInputHandler {
      }
  
      #[cfg_attr(
@@ -2433,7 +2417,7 @@ index fdafbcf..0587ae7 100644
          allow(dead_code)
      )]
      pub fn text_for_range(
-@@ -2536,7 +2536,7 @@ pub struct WindowOptions {
+@@ -2809,7 +2809,7 @@ pub struct WindowOptions {
  #[derive(Debug)]
  #[cfg_attr(
      all(
@@ -2442,7 +2426,7 @@ index fdafbcf..0587ae7 100644
          not(any(feature = "x11", feature = "wayland"))
      ),
      allow(dead_code)
-@@ -2550,35 +2550,35 @@ pub struct WindowParams {
+@@ -2823,35 +2823,35 @@ pub struct WindowParams {
      pub titlebar: Option<TitlebarOptions>,
  
      /// The kind of window to create
@@ -2485,7 +2469,7 @@ index fdafbcf..0587ae7 100644
      pub show: bool,
  
      /// An image to set as the window icon (x11 only)
-@@ -2697,7 +2697,7 @@ pub enum WindowKind {
+@@ -2977,7 +2977,7 @@ pub enum WindowKind {
  
      /// A Wayland LayerShell window, used to draw overlays or backgrounds for applications such as
      /// docks, notifications or wallpapers.
@@ -2494,7 +2478,7 @@ index fdafbcf..0587ae7 100644
      LayerShell(layer_shell::LayerShellOptions),
  
      /// A window that appears on top of its parent window and blocks interaction with it
-@@ -3388,7 +3388,7 @@ impl ClipboardString {
+@@ -3712,7 +3712,7 @@ impl ClipboardString {
              .and_then(|m| serde_json::from_str(m).ok())
      }
  
@@ -2503,7 +2487,7 @@ index fdafbcf..0587ae7 100644
      /// Compute a hash of the given text for clipboard change detection.
      pub fn text_hash(text: &str) -> u64 {
          let mut hasher = SeaHasher::new();
-@@ -3609,7 +3609,7 @@ mod frame_signal_tests {
+@@ -3963,7 +3963,7 @@ mod frame_signal_tests {
      }
  }
  
@@ -2512,34 +2496,12 @@ index fdafbcf..0587ae7 100644
  mod tests {
      use super::*;
      use std::collections::HashSet;
-diff --git a/vendor/gpui-pre/src/platform/keystroke.rs b/vendor/gpui-pre/src/platform/keystroke.rs
-index f38ce95..b27095c 100644
---- a/vendor/gpui-pre/src/platform/keystroke.rs
-+++ b/vendor/gpui-pre/src/platform/keystroke.rs
-@@ -765,7 +765,7 @@ fn display_modifiers(modifiers: &Modifiers, f: &mut std::fmt::Formatter<'_>) ->
-         #[cfg(target_os = "macos")]
-         f.write_char('⌘')?;
- 
--        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-+        #[cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))]
-         f.write_char('❖')?;
- 
-         #[cfg(target_os = "windows")]
-@@ -828,7 +828,7 @@ fn unparse(modifiers: &Modifiers, key: &str) -> String {
-         #[cfg(target_os = "macos")]
-         result.push_str("cmd-");
- 
--        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-+        #[cfg(any(any(target_os = "linux", target_os = "android"), target_os = "freebsd"))]
-         result.push_str("super-");
- 
-         #[cfg(target_os = "windows")]
 diff --git a/vendor/gpui-pre/src/platform/test/platform.rs b/vendor/gpui-pre/src/platform/test/platform.rs
-index 4bf0838..4d93fe1 100644
+index 04ebbe9..b9070e8 100644
 --- a/vendor/gpui-pre/src/platform/test/platform.rs
 +++ b/vendor/gpui-pre/src/platform/test/platform.rs
-@@ -35,7 +35,7 @@ pub(crate) struct TestPlatform {
-     active_display: Rc<dyn PlatformDisplay>,
+@@ -36,7 +36,7 @@ pub(crate) struct TestPlatform {
+     displays_changed_callback: RefCell<Option<Box<dyn FnMut()>>>,
      active_cursor: Mutex<CursorStyle>,
      current_clipboard_item: Mutex<Option<ClipboardItem>>,
 -    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -2547,7 +2509,7 @@ index 4bf0838..4d93fe1 100644
      current_primary_item: Mutex<Option<ClipboardItem>>,
      #[cfg(target_os = "macos")]
      current_find_pasteboard_item: Mutex<Option<ClipboardItem>>,
-@@ -159,7 +159,7 @@ impl TestPlatform {
+@@ -251,7 +251,7 @@ impl TestPlatform {
              active_window: Default::default(),
              expect_restart: Default::default(),
              current_clipboard_item: Mutex::new(None),
@@ -2556,7 +2518,7 @@ index 4bf0838..4d93fe1 100644
              current_primary_item: Mutex::new(None),
              #[cfg(target_os = "macos")]
              current_find_pasteboard_item: Mutex::new(None),
-@@ -680,12 +680,12 @@ impl Platform for TestPlatform {
+@@ -799,12 +799,12 @@ impl Platform for TestPlatform {
          *self.current_clipboard_item.lock() = Some(item);
      }
  
@@ -2572,10 +2534,10 @@ index 4bf0838..4d93fe1 100644
          *self.current_primary_item.lock() = Some(item);
      }
 diff --git a/vendor/gpui-pre/src/profiler/journal.rs b/vendor/gpui-pre/src/profiler/journal.rs
-index fba75ae..548a871 100644
+index 4c810f8..48a0e47 100644
 --- a/vendor/gpui-pre/src/profiler/journal.rs
 +++ b/vendor/gpui-pre/src/profiler/journal.rs
-@@ -856,7 +856,7 @@ pub(crate) fn observe_power(cx: &App) {
+@@ -864,7 +864,7 @@ pub(crate) fn observe_power(cx: &App) {
  /// time and one that doesn't. The suspend-excluding clock is read first so
  /// read latency can't make the difference negative. Every read is served from
  /// memory the kernel maps into the process, without a syscall.
@@ -2584,7 +2546,7 @@ index fba75ae..548a871 100644
  fn system_suspended_time() -> Option<Duration> {
      // CLOCK_BOOTTIME is CLOCK_MONOTONIC plus time spent suspended:
      // https://man7.org/linux/man-pages/man2/clock_gettime.2.html
-@@ -900,7 +900,7 @@ fn system_suspended_time() -> Option<Duration> {
+@@ -908,7 +908,7 @@ fn system_suspended_time() -> Option<Duration> {
      Some(Duration::from_nanos(u64::try_from(nanos).ok()?))
  }
  
@@ -2593,7 +2555,7 @@ index fba75ae..548a871 100644
  fn read_clock(clock: libc::clockid_t) -> Option<Duration> {
      let mut time = libc::timespec {
          tv_sec: 0,
-@@ -937,7 +937,7 @@ fn system_suspended_time() -> Option<Duration> {
+@@ -945,7 +945,7 @@ fn system_suspended_time() -> Option<Duration> {
  }
  
  #[cfg(not(any(
@@ -2603,10 +2565,10 @@ index fba75ae..548a871 100644
      target_os = "macos",
      target_os = "windows"
 diff --git a/vendor/gpui-pre/src/scene.rs b/vendor/gpui-pre/src/scene.rs
-index 160587a..2904849 100644
+index cccc924..2863d72 100644
 --- a/vendor/gpui-pre/src/scene.rs
 +++ b/vendor/gpui-pre/src/scene.rs
-@@ -164,7 +164,7 @@ impl Scene {
+@@ -364,7 +364,7 @@ impl Scene {
  
      #[cfg_attr(
          all(
@@ -2615,7 +2577,7 @@ index 160587a..2904849 100644
              not(any(feature = "x11", feature = "wayland"))
          ),
          allow(dead_code)
-@@ -194,7 +194,7 @@ impl Scene {
+@@ -447,7 +447,7 @@ pub fn quad_depth(quad_id: u32, scale: f32) -> f32 {
  #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Default)]
  #[cfg_attr(
      all(
@@ -2624,7 +2586,7 @@ index 160587a..2904849 100644
          not(any(feature = "x11", feature = "wayland"))
      ),
      allow(dead_code)
-@@ -261,7 +261,7 @@ impl Primitive {
+@@ -563,7 +563,7 @@ impl Primitive {
  
  #[cfg_attr(
      all(
@@ -2633,7 +2595,7 @@ index 160587a..2904849 100644
          not(any(feature = "x11", feature = "wayland"))
      ),
      allow(dead_code)
-@@ -468,7 +468,7 @@ impl<'a> Iterator for BatchIterator<'a> {
+@@ -797,7 +797,7 @@ impl<'a> Iterator for BatchIterator<'a> {
  #[derive(Debug)]
  #[cfg_attr(
      all(
@@ -2643,10 +2605,10 @@ index 160587a..2904849 100644
      ),
      allow(dead_code)
 diff --git a/vendor/gpui-pre/src/svg_renderer.rs b/vendor/gpui-pre/src/svg_renderer.rs
-index 798fb2a..8c6aed3 100644
+index ce0e2b0..44a62b8 100644
 --- a/vendor/gpui-pre/src/svg_renderer.rs
 +++ b/vendor/gpui-pre/src/svg_renderer.rs
-@@ -16,7 +16,7 @@ const EMOJI_FONT_FAMILIES: &[&str] = &["Apple Color Emoji", ".AppleColorEmojiUI"
+@@ -19,7 +19,7 @@ const EMOJI_FONT_FAMILIES: &[&str] = &["Apple Color Emoji", ".AppleColorEmojiUI"
  #[cfg(target_os = "windows")]
  const EMOJI_FONT_FAMILIES: &[&str] = &["Segoe UI Emoji", "Segoe UI Symbol"];
  
@@ -2655,7 +2617,7 @@ index 798fb2a..8c6aed3 100644
  const EMOJI_FONT_FAMILIES: &[&str] = &[
      "Noto Color Emoji",
      "Emoji One",
-@@ -27,7 +27,7 @@ const EMOJI_FONT_FAMILIES: &[&str] = &[
+@@ -30,7 +30,7 @@ const EMOJI_FONT_FAMILIES: &[&str] = &[
  #[cfg(not(any(
      target_os = "macos",
      target_os = "windows",
@@ -2665,11 +2627,11 @@ index 798fb2a..8c6aed3 100644
  )))]
  const EMOJI_FONT_FAMILIES: &[&str] = &[];
 diff --git a/vendor/gpui-pre/src/text_system.rs b/vendor/gpui-pre/src/text_system.rs
-index 3dbc743..62541ff 100644
+index 6bfeb13..6474e82 100644
 --- a/vendor/gpui-pre/src/text_system.rs
 +++ b/vendor/gpui-pre/src/text_system.rs
-@@ -256,6 +256,10 @@ impl TextSystem {
-             font_runs_pool: Mutex::default(),
+@@ -263,6 +263,10 @@ impl TextSystem {
+             wrapper_pool: Mutex::default(),
              fallback_font_stack: smallvec![
                  // TODO: Remove this when Linux have implemented setting fallbacks.
 +                // The app's embedded fonts, so an unknown family falls back instead of panicking.
@@ -2680,10 +2642,10 @@ index 3dbc743..62541ff 100644
                  font(".ZedSans"),
                  font("Helvetica"),
 diff --git a/vendor/gpui-pre/src/window.rs b/vendor/gpui-pre/src/window.rs
-index d254bb9..679b3ff 100644
+index bbc781a..fb4f024 100644
 --- a/vendor/gpui-pre/src/window.rs
 +++ b/vendor/gpui-pre/src/window.rs
-@@ -1555,7 +1555,7 @@ impl Window {
+@@ -1683,7 +1683,7 @@ impl Window {
              window_min_size,
              window_decorations,
              #[cfg_attr(
@@ -2692,7 +2654,7 @@ index d254bb9..679b3ff 100644
                  allow(unused_variables)
              )]
              icon,
-@@ -2473,7 +2473,7 @@ impl Window {
+@@ -2904,7 +2904,7 @@ impl Window {
      /// This is only needed to disambiguate a corner-anchored surface; otherwise the
      /// edge is deduced from the anchor. The edge must be a single edge the surface
      /// is anchored to, or it is ignored. (Wayland layer-shell windows only)
@@ -2701,7 +2663,7 @@ index d254bb9..679b3ff 100644
      pub fn set_exclusive_edge(&self, edge: crate::layer_shell::Anchor) {
          self.platform_window.set_exclusive_edge(edge);
      }
-@@ -2905,7 +2905,7 @@ impl Window {
+@@ -3431,7 +3431,7 @@ impl Window {
      pub fn is_window_hovered(&self) -> bool {
          if cfg!(any(
              target_os = "windows",
