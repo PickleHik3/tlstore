@@ -39,8 +39,8 @@
 set -euo pipefail
 
 CORE_URL="https://github.com/herdrdev/herdr-core.git"
-CORE_COMMIT="6e2984629fcd600b0165f69b2e5b0bda5985ec1c"   # v0.1.22
-CORE_VERSION="0.1.22"
+CORE_COMMIT="d21484342a1431b018f41e753b328ad049983649"   # v0.1.23
+CORE_VERSION="0.1.23"
 CORE_MTIME=1794009600   # the archive's file times, so a rebuild is byte for byte the same
 ZIG_VERSION="0.16.0"
 ZIG_SHA256=70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
