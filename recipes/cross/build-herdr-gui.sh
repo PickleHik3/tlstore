@@ -51,8 +51,8 @@
 set -euo pipefail
 
 APP_URL="https://github.com/herdrdev/herdr-app.git"
-APP_COMMIT="d158230796a6dc66238b538e8203efb4fa75807e"   # v0.1.19
-APP_VERSION="0.1.19"
+APP_COMMIT="4db83ff8e282aa4fb2fbfb35b7b3b9b302dd525e"   # v0.1.20
+APP_VERSION="0.1.20"
 ZIG_VERSION="0.16.0"
 ZIG_SHA256=70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
 # name version sha256 — crates.io crates patched by 0002-herdr-app-<name>.patch
