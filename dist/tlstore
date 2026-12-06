@@ -56,7 +56,7 @@
 
 set -u
 
-TLSTORE_VERSION=0.28
+TLSTORE_VERSION=0.29
 
 # The first tlstore whose `update` only refreshes and lists (Revision 19);
 # `upgrade` installs. An engine before it hands an update it has just
@@ -77,14 +77,19 @@ TLSTORE_UI_SHA256_x86_64=a0a89cae8c45e2cb3c48dbe49212fca061f1be482b4f3b05326c957
 PREFIX="${TLSTORE_PREFIX:-${PREFIX:-${HOME%/files/home}/files/usr}}"
 HOME="${HOME:?tlstore needs HOME}"
 
-# /data/data/<app package>/files/usr — the edition this prefix belongs to.
+# /data/data/<app package>/files/usr — the edition this prefix belongs to. The directory holding
+# the launcher's data directory (/data/data, or /data/user/<n> in a work profile or a second user)
+# also holds its companion apps' data directories.
 APP_PACKAGE=""
+APP_DATA_DEFAULT=/data/data
 case "$PREFIX" in
     */files/usr)
         APP_PACKAGE="${PREFIX%/files/usr}"
+        APP_DATA_DEFAULT="${APP_PACKAGE%/*}"
         APP_PACKAGE="${APP_PACKAGE##*/}"
         ;;
 esac
+APP_DATA_ROOT="${TLSTORE_APP_DATA:-$APP_DATA_DEFAULT}"
 
 BIN_DIR="$HOME/.local/bin"
 LIB_DIR="$HOME/.local/lib"
@@ -1523,11 +1528,40 @@ conflict_present() {
     fi
 }
 
+# companion_app_present <suffix> — is the launcher's companion app <package>.<suffix> installed?
+# The companion shares the launcher's user id, so its data directory is visible from here exactly
+# while the app is installed; the launcher also exports TERMUX_API_APP__VERSION_NAME into a shell
+# that started with the API app installed, which is the second signal (it can be stale, but only
+# in the direction of "installed a moment ago").
+companion_app_present() {
+    ca_pkg="${TERMUX_APP__PACKAGE_NAME:-$APP_PACKAGE}"
+    if [ -n "$ca_pkg" ] && [ -d "$APP_DATA_ROOT/$ca_pkg.$1" ]; then
+        return 0
+    fi
+    case "$1" in
+        api) [ -z "${TERMUX_API_APP__VERSION_NAME:-}" ] || return 0 ;;
+    esac
+    return 1
+}
+
 # conflict_check <name> — an item with conflicts=<packages> owns commands a package also owns,
 # so it is refused (return 1, saying which package to remove) while one of them is installed,
-# rather than shadowing or overwriting what that package put there.
+# rather than shadowing or overwriting what that package put there. conflicts-app=<suffix> is the
+# same for the launcher's companion app <package>.<suffix>: the item is not needed then, because
+# the app already provides what it does.
 conflict_check() {
-    cc_list=$(opt "$(field "$(row "$1")" 9)" conflicts)
+    cc_opts=$(field "$(row "$1")" 9)
+    cc_app=$(opt "$cc_opts" conflicts-app)
+    if [ -n "$cc_app" ] && companion_app_present "$cc_app"; then
+        case "$cc_app" in
+            api) cc_what="the Termux:API app" ;;
+            *) cc_what="the $cc_app app" ;;
+        esac
+        err "$1 is not needed: $cc_what is installed and already provides these commands."
+        PROGRESS_NOTE="$cc_what is installed"
+        return 1
+    fi
+    cc_list=$(opt "$cc_opts" conflicts)
     [ -n "$cc_list" ] || return 0
     for cc_p in $(commas "$cc_list"); do
         if conflict_present "$cc_p"; then
@@ -6615,6 +6649,12 @@ cmd_doctor() {
     if [ -n "$(printf '%s' "$cd_missing" | tr -d ' ')" ]; then
         cd_line "Missing" "$(printf '%s' "$cd_missing" | sed 's/^ *//') — install them again"
         cd_bad=1
+    fi
+
+    # Shims installed first, the Termux:API app installed after: they win on PATH over the app's
+    # own commands.
+    if is_installed termux-api-shims && companion_app_present api; then
+        cd_line Shadowing "termux-api-shims stand in for the Termux:API app's commands; tlstore remove termux-api-shims hands them back"
     fi
 
     # An install, update or remove that was cut short (a killed process, a
