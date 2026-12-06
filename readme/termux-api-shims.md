@@ -25,8 +25,8 @@ scripts written for Termux:API keep running.
 ## Good to know
 
 - They install under `~/.local/bin`, like everything tlstore installs.
-- If the Termux:API package (`termux-api`) is installed, tlstore will not install these: both
-  provide the same commands. Remove the package first with `pkg uninstall termux-api`.
+- If the Termux:API app is installed, tlstore does not install these: the app already provides
+  these commands. Without the app, they install even when the `termux-api` package is there.
 - `termux-notification-list` only lists notifications from the apps you enabled in the launcher's
   notification history settings, and only those still in the shade.
 - `termux-wallpaper` needs a launcher build that has `launcherctl wallpaper`; on an older one it

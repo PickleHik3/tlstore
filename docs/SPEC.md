@@ -624,11 +624,20 @@ silently shadow the real commands. The engine learns to refuse instead.
 | addition | meaning |
 |---|---|
 | `conflicts=<pkg,pkg>` | any kind. `install` refuses the item — exit 1, `<name> cannot be installed while the <pkg> package is: both provide the same commands. Remove it first (pkg uninstall <pkg>), then install <name> again.` — while a listed package is installed (`pacman -Q`, else `dpkg-query` status `installed`, so a removed package with only config files left does not count, else `command -v`). It is checked for every item in the plan before the "Go ahead?" question and before anything is fetched, and again in `install_item`. An item that is already installed is not refused afterwards, and `update`, `remove` and `snapshot` never look at it. A part installs before the item that needs it, so the option goes on the visible item and on every part |
+| `conflicts-app=<suffix>` | any kind. `install` refuses the item — exit 1, `<name> is not needed: the Termux:API app is installed and already provides these commands.` (`the <suffix> app` for another suffix) — while the launcher's companion app `<launcher package>.<suffix>` is installed. The signals: its data directory `$TLSTORE_APP_DATA` (default `/data/data`) `/<launcher package>.<suffix>`, which the shared user id makes visible exactly while the app is installed, and for `api` the launcher's `TERMUX_API_APP__VERSION_NAME` in the environment. The launcher package is `TERMUX_APP__PACKAGE_NAME`, else the one in `$PREFIX`. Checked at the same two places as `conflicts=`, with the same exit and `--progress` note; the same goes on the item and on every part. The package alone never refuses: without the app its commands hang |
 
 An engine older than 0.8 ignores the option (an unknown `options` key is skipped), which is why
 `TLSTORE_VERSION` moves to 0.8: a phone takes the new script with the release that carries the
 row. `scripts/test.sh` covers the option with a bundle and a part under a fake `pacman` that
 reports `termux-api` only while a marker file exists.
+
+**Revision 10, amended (tlstore 0.29).** `termux-api-shims` moved from `conflicts=termux-api` to
+`conflicts-app=api`. The package without the Termux:API app is useless (its commands hang, and a
+package such as `upower` can depend on it, so "remove it first" was advice that could not always
+be followed); the shims are the working commands then, and they stay beside the package. The
+refusal is kept for the case that matters: the app is installed and the package's real commands
+work. `tlstore doctor` prints a `Shadowing` line when shims are installed and the app arrived
+later. `conflicts=<pkg>` is unchanged and still works for any item.
 
 The shims themselves are `file` items, one per command, each `mode=755` at
 `~/.local/bin/<command>`, sourced as `binaries:shims/termux-api/<command>@<ref>` — a path in this

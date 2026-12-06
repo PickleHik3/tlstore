@@ -49,17 +49,19 @@ tlstore's `doctor` checks that `~/.local/bin` is found before Termux's own `bin`
 
 ### Conflict with the real Termux:API
 
-The apt package `termux-api` owns the same names in `$PREFIX/bin`. Nothing would be overwritten,
-but the shims would silently shadow the real commands. So this is the one thing the engine gained
-(tlstore 0.8): the `conflicts=` option (`docs/SPEC.md`, Revision 10). The bundle and each part
-carry `conflicts=termux-api`, and `tlstore install termux-api-shims` while the package is
-installed stops before asking or fetching anything:
+The shims are for a phone without the Termux:API app. The apt package `termux-api` alone does not
+count: without the app its commands hang, so the shims install beside it (they land in
+`~/.local/bin`, ahead of `$PREFIX/bin`, and the package is left alone). When the app is installed
+its commands work and the shims would silently shadow them, so the bundle and each part carry
+`conflicts-app=api` (`docs/SPEC.md`, Revision 10, amended in tlstore 0.29), and
+`tlstore install termux-api-shims` stops before asking or fetching anything:
 
-    termux-api-shims cannot be installed while the termux-api package is: both provide the same
-    commands. Remove it first (pkg uninstall termux-api), then install termux-api-shims again.
+    termux-api-shims is not needed: the Termux:API app is installed and already provides these commands.
 
-An engine older than 0.8 ignores the option. If the package is installed afterwards, nothing
-notices; `~/.local/bin` wins on PATH, and `tlstore remove termux-api-shims` restores the real ones.
+The app is seen through its data directory `/data/data/<launcher package>.api` (the companion
+shares the launcher's user id) or the launcher's `TERMUX_API_APP__VERSION_NAME`. An engine older
+than 0.29 ignores the option. If the app is installed after the shims, `tlstore doctor` prints a
+`Shadowing` line, and `tlstore remove termux-api-shims` hands the real commands back.
 
 ## Releasing it
 
