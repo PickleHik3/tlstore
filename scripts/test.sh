@@ -151,6 +151,9 @@ write_catalog() {
         # (the marker file the fake pacman looks for), the way the termux-api-shims item does.
         printf 'shimset\tbundle\t-\t*\t-\t-\t-\tshimpart\tconflicts=termux-api\tA bundle that owns commands a package owns.\t%s\n' "$R5_NONE"
         printf 'shimpart\tfile\t1\t*\tfile://%s/hello.conf\t%s\t~/.config/shimpart.conf\t-\thidden=1;conflicts=termux-api\tA part that owns a command a package owns.\t%s\n' "$FX" "$(sha "$FX/hello.conf")" "$R5_NONE"
+        # conflicts-app=api: the same shape, refused only while the launcher's .api companion app is.
+        printf 'termux-api-shims\tbundle\t-\t*\t-\t-\t-\tapipart\tconflicts-app=api\tA bundle the Termux:API app makes needless.\t%s\n' "$R5_NONE"
+        printf 'apipart\tfile\t1\t*\tfile://%s/hello.conf\t%s\t~/.config/apipart.conf\t-\thidden=1;conflicts-app=api\tA part the Termux:API app makes needless.\t%s\n' "$FX" "$(sha "$FX/hello.conf")" "$R5_NONE"
         printf 'plug\tfisher\t-\t*\tdemo/one demo/two\t-\t-\t-\t-\tPlugins for the shell.\t%s\n' "$R5_NONE"
         # The fish-shell shape: plugins that need the fisher file, in a bundle that lists the file first.
         printf 'fishkit\tbundle\t-\t*\t-\t-\t-\tfishfn,fishplugs\t-\tA shell plugin manager and its plugins.\t%s\n' "$R5_NONE"
@@ -478,6 +481,8 @@ tl() {
             TLSTORE_STYLE="${STYLE_KNOB:-}" \
             TLSTORE_ICONS="${ICONS_KNOB:-}" \
             TLSTORE_UPDATED_FROM="${FROM_KNOB:-}" \
+            TLSTORE_APP_DATA="$ROOT/data/data" \
+            ${API_ENV_KNOB:+TERMUX_API_APP__VERSION_NAME=$API_ENV_KNOB} \
             "${SHCMD[@]}" "$TLSTORE" "$@" 2>&1)"
     else
         OUT="$(env -i \
@@ -499,6 +504,8 @@ tl() {
             TLSTORE_STYLE="${STYLE_KNOB:-}" \
             TLSTORE_ICONS="${ICONS_KNOB:-}" \
             TLSTORE_UPDATED_FROM="${FROM_KNOB:-}" \
+            TLSTORE_APP_DATA="$ROOT/data/data" \
+            ${API_ENV_KNOB:+TERMUX_API_APP__VERSION_NAME=$API_ENV_KNOB} \
             "${SHCMD[@]}" "$TLSTORE" "$@" < /dev/null 2>&1)"
     fi
     ST=$?
@@ -3589,6 +3596,42 @@ $OUT"; fi
     rm -f "$ROOT/have-termux-api"
     tl remove shimset -y
     expect_no_file "removing it takes the part away" "$TESTHOME/.config/shimpart.conf"
+
+    # --- conflicts-app=api: refused only while the Termux:API companion app is installed ---
+    # The package alone does not count: without the app its commands hang.
+    touch "$ROOT/have-termux-api"
+    tl install termux-api-shims -y
+    expect_status "the package without the app does not refuse an app-conflicting item" 0
+    expect_file "it installs" "$TESTHOME/.config/apipart.conf"
+    tl remove termux-api-shims -y
+    expect_no_file "and removes again" "$TESTHOME/.config/apipart.conf"
+    rm -f "$ROOT/have-termux-api"
+    mkdir -p "$ROOT/data/data/com.termux.api"
+    tl install termux-api-shims -y
+    expect_status "an item is refused while the Termux:API app is installed" 1
+    expect_out "the refusal says the app already provides the commands" "Termux:API app is installed and already provides"
+    expect_no_out "it gives no advice to uninstall a package" "pkg uninstall"
+    expect_no_file "nothing of it was installed" "$TESTHOME/.config/apipart.conf"
+    tl install termux-api-shims -y --progress
+    expect_status "the refusal holds for --progress too" 1
+    expect_no_file "and installs nothing then either" "$TESTHOME/.config/apipart.conf"
+    rmdir "$ROOT/data/data/com.termux.api"
+    API_ENV_KNOB=1.0
+    tl install termux-api-shims -y
+    expect_status "the launcher's TERMUX_API_APP__VERSION_NAME alone counts as installed" 1
+    expect_no_file "and installs nothing" "$TESTHOME/.config/apipart.conf"
+    API_ENV_KNOB=""
+    tl install termux-api-shims -y
+    expect_status "with neither signal it installs" 0
+    expect_file "and puts its part in place" "$TESTHOME/.config/apipart.conf"
+    tl doctor
+    expect_no_out "doctor says nothing of shadowing while the app is absent" "Shadowing"
+    mkdir -p "$ROOT/data/data/com.termux.api"
+    tl doctor
+    expect_out "doctor notes an installed item that stands in for a later-installed app" "Shadowing"
+    rmdir "$ROOT/data/data/com.termux.api"
+    tl remove termux-api-shims -y
+    forget_state
 
     # --- the numbered picker (the only picker now; fzf is gone) ---
     rm -rf "$TESTHOME/.local/share/tlstore" "$TESTHOME/.config/hello.conf"
