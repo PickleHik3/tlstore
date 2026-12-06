@@ -77,17 +77,19 @@ TLSTORE_UI_SHA256_x86_64=
 PREFIX="${TLSTORE_PREFIX:-${PREFIX:-${HOME%/files/home}/files/usr}}"
 HOME="${HOME:?tlstore needs HOME}"
 
-# /data/data/<app package>/files/usr — the edition this prefix belongs to.
+# /data/data/<app package>/files/usr — the edition this prefix belongs to. The directory holding
+# the launcher's data directory (/data/data, or /data/user/<n> in a work profile or a second user)
+# also holds its companion apps' data directories.
 APP_PACKAGE=""
+APP_DATA_DEFAULT=/data/data
 case "$PREFIX" in
     */files/usr)
         APP_PACKAGE="${PREFIX%/files/usr}"
+        APP_DATA_DEFAULT="${APP_PACKAGE%/*}"
         APP_PACKAGE="${APP_PACKAGE##*/}"
         ;;
 esac
-
-# Where the apps' data directories are seen from: the launcher's own and its Termux:API companion's.
-APP_DATA_ROOT="${TLSTORE_APP_DATA:-/data/data}"
+APP_DATA_ROOT="${TLSTORE_APP_DATA:-$APP_DATA_DEFAULT}"
 
 BIN_DIR="$HOME/.local/bin"
 LIB_DIR="$HOME/.local/lib"

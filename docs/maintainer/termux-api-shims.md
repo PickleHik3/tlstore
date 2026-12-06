@@ -58,8 +58,8 @@ its commands work and the shims would silently shadow them, so the bundle and ea
 
     termux-api-shims is not needed: the Termux:API app is installed and already provides these commands.
 
-The app is seen through its data directory `/data/data/<launcher package>.api` (the companion
-shares the launcher's user id) or the launcher's `TERMUX_API_APP__VERSION_NAME`. An engine older
+The app is seen through its data directory `<launcher package>.api`, beside the launcher's own
+(`/data/data`, or `/data/user/<n>` in a work profile; the companion shares the launcher's user id) or the launcher's `TERMUX_API_APP__VERSION_NAME`. An engine older
 than 0.29 ignores the option. If the app is installed after the shims, `tlstore doctor` prints a
 `Shadowing` line, and `tlstore remove termux-api-shims` hands the real commands back.
 
