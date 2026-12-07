@@ -15,7 +15,7 @@
 # version for the item's rows (scripts/items.tsv) moved with it.
 set -euo pipefail
 
-NIGHTGLASS_COMMIT=${NIGHTGLASS_COMMIT:-9d6c6501fca6fd5bee098e98f251b41fabc196ed}
+NIGHTGLASS_COMMIT=${NIGHTGLASS_COMMIT:-e55d3cf2eb6f23a8e3ddffa4ba99d29056039358}
 NIGHTGLASS_REPO=${NIGHTGLASS_REPO:-https://github.com/PickleHik3/herdr-nightglass.git}
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
