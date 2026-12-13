@@ -1,0 +1,18 @@
+--- a/src/vulkan/instance.rs
++++ b/src/vulkan/instance.rs
+@@ -238,11 +238,10 @@
+         extensions.push(khr::surface::NAME);
+ 
+         // Platform-specific WSI extensions
+-        if cfg!(all(
+-            unix,
+-            not(target_os = "android"),
+-            not(target_os = "macos")
+-        )) {
++        // Termux: an Android-target build also draws into X11 and Wayland windows (Termux:X11,
++        // the launcher's Wayland host) through Mesa's drivers, which offer these; an extension
++        // the driver lacks is dropped below, so asking costs nothing on a plain Android loader.
++        if cfg!(all(unix, not(target_os = "macos"))) {
+             // VK_KHR_xlib_surface
+             extensions.push(khr::xlib_surface::NAME);
+             // VK_KHR_xcb_surface

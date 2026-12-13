@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 3f5ced4..90325d4 100644
+index 3f5ced4..e4d3fe9 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -3253,8 +3253,6 @@ dependencies = [
@@ -36,7 +36,16 @@ index 3f5ced4..90325d4 100644
  dependencies = [
   "rustix",
   "wayland-client",
-@@ -9914,8 +9912,6 @@ dependencies = [
+@@ -9111,8 +9109,6 @@ dependencies = [
+ [[package]]
+ name = "wgpu-hal"
+ version = "30.0.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a57452fe453658e141aafdb09de1028afa498805fab518238ddf372a518813ff"
+ dependencies = [
+  "android_system_properties",
+  "arrayvec",
+@@ -9914,8 +9910,6 @@ dependencies = [
  [[package]]
  name = "x11rb-protocol"
  version = "0.13.2"
@@ -45,7 +54,7 @@ index 3f5ced4..90325d4 100644
  
  [[package]]
  name = "x25519-dalek"
-@@ -10182,8 +10178,6 @@ dependencies = [
+@@ -10182,8 +10176,6 @@ dependencies = [
  [[package]]
  name = "zed-scap"
  version = "0.0.8-zed"
@@ -55,7 +64,7 @@ index 3f5ced4..90325d4 100644
   "anyhow",
   "cocoa",
 diff --git a/Cargo.toml b/Cargo.toml
-index 998e2b0..ef8c942 100644
+index 998e2b0..95ddaad 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -1,6 +1,6 @@
@@ -82,7 +91,7 @@ index 998e2b0..ef8c942 100644
  gpui_linux = { package = "gpui-pre-linux", version = "=0.3.14", features = ["render-to-image"] }
  
  [target.'cfg(unix)'.dependencies]
-@@ -77,6 +77,11 @@ winresource = "0.1"
+@@ -77,6 +77,12 @@ winresource = "0.1"
  
  # herdr-shell's LLRT modules must share its quickjs-jit VM.
  [patch.crates-io]
@@ -91,6 +100,7 @@ index 998e2b0..ef8c942 100644
 +x11rb-protocol = { path = "termux-vendor/x11rb-protocol" }
 +wayland-cursor = { path = "termux-vendor/wayland-cursor" }
 +zed-scap = { path = "termux-vendor/zed-scap" }
++wgpu-hal = { path = "termux-vendor/wgpu-hal" }
  # HERDR: production frame capture without test-support dependencies.
  gpui-pre = { path = "vendor/gpui-pre" }
  gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
@@ -1647,6 +1657,153 @@ index e2aa178..0d70a04 100644
  async fn listen_for_system_power_events(
      power_sender: Sender<SystemPowerEvent>,
  ) -> anyhow::Result<()> {
+diff --git a/vendor/gpui-pre-linux/src/linux/wayland/client.rs b/vendor/gpui-pre-linux/src/linux/wayland/client.rs
+index d1e1fe2..ddccd0d 100644
+--- a/vendor/gpui-pre-linux/src/linux/wayland/client.rs
++++ b/vendor/gpui-pre-linux/src/linux/wayland/client.rs
+@@ -38,7 +38,7 @@ use wayland_client::{
+     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
+     protocol::{
+         wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
+-        wl_shm_pool, wl_surface,
++        wl_shm_pool, wl_surface, wl_touch,
+     },
+ };
+ use wayland_protocols::ext::background_effect::v1::client::{
+@@ -364,6 +364,10 @@ pub(crate) struct WaylandClientState {
+     pub compositor_gpu: Option<CompositorGpuHint>,
+     wl_seat: wl_seat::WlSeat, // TODO: Multi seat support
+     wl_pointer: Option<wl_pointer::WlPointer>,
++    wl_touch: Option<wl_touch::WlTouch>,
++    /// Each touch point still down: the window it went down on and where it was last.
++    /// wl_touch's Motion and Up name only the point, never the surface.
++    touch_points: HashMap<i32, (WaylandWindowStatePtr, Point<Pixels>)>,
+     pinch_gesture: Option<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1>,
+     pinch_scale: f32,
+     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
+@@ -821,6 +825,9 @@ impl WaylandClientStatePtr {
+         {
+             state.cursor_hidden_window = Some(window);
+         }
++        state
++            .touch_points
++            .retain(|_, (window, _)| !window.ptr_eq(&closed_window));
+     }
+ }
+ 
+@@ -1070,6 +1077,8 @@ impl WaylandConnection {
+             compositor_gpu,
+             wl_seat: seat,
+             wl_pointer: None,
++            wl_touch: None,
++            touch_points: HashMap::default(),
+             wl_keyboard: None,
+             pinch_gesture: None,
+             pinch_scale: 1.0,
+@@ -2000,10 +2009,103 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
+ 
+                 state.wl_pointer = Some(pointer);
+             }
++            // Bind touch when the seat has it. A client without wl_touch gets its touches as an
++            // emulated pointer, where a one-finger drag is a held mouse button and never
++            // scrolls; with it, GPUI's own recognizer turns touches into taps, pans with
++            // momentum, long presses and pinches, as on X11 with XI2 touch events.
++            if capabilities.contains(wl_seat::Capability::Touch) {
++                if state.wl_touch.is_none() {
++                    state.wl_touch = Some(seat.get_touch(qh, ()));
++                }
++            } else if let Some(wl_touch) = state.wl_touch.take() {
++                wl_touch.release();
++                state.touch_points.clear();
++            }
+         }
+     }
+ }
+ 
++impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
++    fn event(
++        this: &mut Self,
++        _: &wl_touch::WlTouch,
++        event: wl_touch::Event,
++        _: &(),
++        _: &Connection,
++        _: &QueueHandle<Self>,
++    ) {
++        let client = this.get_client();
++        let mut state = client.borrow_mut();
++        let (window, input) = match event {
++            wl_touch::Event::Down {
++                serial,
++                surface,
++                id,
++                x,
++                y,
++                ..
++            } => {
++                let Some(window) = get_window(&mut state, &surface.id()) else {
++                    return;
++                };
++                // A touch down is a press for requests that need one (an interactive move, a
++                // popup grab), as a button press is.
++                state.serial_tracker.update_with_focused_surface(
++                    SerialKind::MousePress,
++                    serial,
++                    Some(surface.clone()),
++                );
++                let position = point(px(x as f32), px(y as f32));
++                state.touch_points.insert(id, (window.clone(), position));
++                drop(state);
++                // A touch gives no pointer Enter: mark the window hovered here, as X11 does.
++                window.set_hovered(true);
++                let input = touch_input(id, TouchPhase::Started, position);
++                (window, input)
++            }
++            wl_touch::Event::Motion { id, x, y, .. } => {
++                let Some((window, last)) = state.touch_points.get_mut(&id) else {
++                    return;
++                };
++                let position = point(px(x as f32), px(y as f32));
++                *last = position;
++                let window = window.clone();
++                drop(state);
++                (window, touch_input(id, TouchPhase::Moved, position))
++            }
++            wl_touch::Event::Up { id, .. } => {
++                let Some((window, position)) = state.touch_points.remove(&id) else {
++                    return;
++                };
++                drop(state);
++                (window, touch_input(id, TouchPhase::Ended, position))
++            }
++            // The compositor took every touch of this client (a system gesture): each one is
++            // cancelled, and whatever it was doing unwinds.
++            wl_touch::Event::Cancel => {
++                let points: Vec<_> = state.touch_points.drain().collect();
++                drop(state);
++                for (id, (window, position)) in points {
++                    window.handle_input(touch_input(id, TouchPhase::Cancelled, position));
++                }
++                return;
++            }
++            _ => return,
++        };
++        window.handle_input(input);
++    }
++}
++
++fn touch_input(id: i32, phase: TouchPhase, position: Point<Pixels>) -> PlatformInput {
++    PlatformInput::Touch(gpui::TouchEvent {
++        id: gpui::TouchId(id as u32 as u64),
++        phase,
++        position,
++        predicted_position: None,
++        force: None,
++    })
++}
++
+ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
+     fn event(
+         this: &mut Self,
 diff --git a/vendor/gpui-pre-linux/src/linux/x11/client.rs b/vendor/gpui-pre-linux/src/linux/x11/client.rs
 index 96b4402..c3a9d51 100644
 --- a/vendor/gpui-pre-linux/src/linux/x11/client.rs

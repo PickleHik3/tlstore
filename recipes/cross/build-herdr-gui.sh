@@ -39,12 +39,16 @@
 #   - 0001-herdr-app-android.patch: the Linux cfgs also true on Android across the app and its
 #     vendored gpui, X11 reached through the socket under $TMPDIR/$PREFIX (Termux's libxcb only
 #     knows its build-time prefix), libxkbcommon-x11 dlopen()ed by Termux's unversioned name
-#     when libxkbcommon-x11.so.0 is absent, no libgcc_s, and no upstream core installer (the store
-#     installs herdr-core). The app's own updater is off already: only upstream's release
+#     when libxkbcommon-x11.so.0 is absent, no libgcc_s, no upstream core installer (the store
+#     installs herdr-core), and touch on Wayland: the app binds wl_touch and hands each touch to
+#     GPUI's recognizer (one-finger pan with fling, tap, long press, pinch), as XI2 touch does on
+#     X11. The launcher sends real touches only to a window in Touch mode; Direct and Trackpad
+#     drive the pointer instead. The app's own updater is off already: only upstream's release
 #     packaging sets HERDR_APP_RELEASE;
-#   - four crates.io crates the port patches (0002-herdr-app-<crate>.patch), fetched and checked
+#   - five crates.io crates the port patches (0002-herdr-app-<crate>.patch), fetched and checked
 #     against the sha256 below into termux-vendor/<crate>, where the app patch's [patch.crates-io]
-#     points.
+#     points. wgpu-hal's patch asks for Vulkan's X11 and Wayland surfaces on Android too: without them
+#     Turnip cannot draw into the window and the app falls back to llvmpipe, drawing on the CPU.
 #
 # Requires: rustup with the <arch>-linux-android target, the Android NDK, git, curl, xz, GNU tar,
 # gzip, pkg-config, and an x86_64 Linux host.
@@ -61,6 +65,7 @@ gpui-pre-platform 0.3.14 86a2a4a341e905e5dfd6f128ff829509a4053f75e29aa34fa58537a
 wayland-cursor 0.31.14 4a52d18780be9b1314328a3de5f930b73d2200112e3849ca6cb11822793fb34d
 x11rb-protocol 0.13.2 ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd
 zed-scap 0.0.8-zed b6b338d705ae33a43ca00287c11129303a7a0aa57b101b72a1c08c863f698ac8
+wgpu-hal 30.0.2 a57452fe453658e141aafdb09de1028afa498805fab518238ddf372a518813ff
 '
 # path-in-google/fonts sha256 name-in-share/fonts — the app's own fallback fonts
 NOTO_COMMIT=7af0d90b4d532ffa4b041937b560c6df4e7b1e95
@@ -258,6 +263,13 @@ if [ -z "${VK_ICD_FILENAMES:-}${VK_DRIVER_FILES:-}" ] && command -v launcherctl 
       export "${line?}"
     done
   fi
+fi
+# Under the launcher's Wayland display a frame handed over as a dmabuf carries no fence on
+# Adreno's driver, so the host cannot tell a finished frame from one still being drawn and shows
+# almost none of a scroll. With this Mesa waits for the GPU and hands each finished frame over
+# through shared memory, as the launcher asks of apps it opens itself.
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -z "${MESA_VK_WSI_DEBUG:-}" ]; then
+  export MESA_VK_WSI_DEBUG=sw
 fi
 # A virgl profile (a drawer launch on a phone whose GPU has no Mesa driver, such as an Intel one)
 # sends Mesa's OpenGL to the virgl server, which the launcher starts for OpenGL apps only. This
