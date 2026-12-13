@@ -6,8 +6,8 @@
 # falls back to llvmpipe. 0001-mesa-egl-wayland-kopper-dri2-without-render-node.patch (the patch
 # Termux's packages/mesa would carry as 0020) makes the Wayland platform take the wl_shm + kopper
 # path with the GPU's Vulkan device when LIBGL_KOPPER_DRI2=1 is set, the way X11 already does. It
-# touches src/egl/drivers/dri2/platform_wayland.c only; every other library of the package is
-# byte for byte the stock one, so that is one library of the overlay.
+# touches src/egl/drivers/dri2/platform_wayland.c only, so libEGL_mesa.so.0 is the EGL library of
+# the overlay; every library not in the overlay stays the stock one.
 #
 # 0002-mesa-vulkan-wsi-wayland-acquire-fence.patch (0021 in packages/mesa) lets the Vulkan
 # Wayland WSI hand each frame's "GPU finished" sync_file to the compositor over
@@ -19,8 +19,8 @@
 #
 # The build is Termux's own: termux-packages at the pinned commit, the patch added to
 # packages/mesa, then `./scripts/run-docker.sh ./build-package.sh -I -a <arch> mesa` in Termux's
-# package-builder image (about 15 minutes, a 10 GB image). The library comes out of the resulting
-# mesa .deb.
+# package-builder image (about 15 minutes, a 10 GB image). The EGL library comes out of the
+# resulting mesa .deb, Turnip out of the mesa-vulkan-icd-freedreno .deb (aarch64 only).
 #
 # Output: $TL_OUT/mesa-wayland-egl, a .tar.gz with, at its top level,
 #   lib/libEGL_mesa.so.0   the patched library
