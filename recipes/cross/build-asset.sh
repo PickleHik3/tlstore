@@ -262,7 +262,8 @@ case "$tool" in
         ;;
     mesa-wayland-egl)
         # Termux's own mesa build in its Docker package-builder image, patched; the asset is a
-        # .tar.gz overlay (an archive item) holding that one library. com.termux's prefix is in it.
+        # .tar.gz overlay (an archive item) holding the EGL library and, on aarch64, Turnip with
+        # its ICD file. com.termux's prefix is in it.
         "$SCRIPT_DIR/build-mesa-wayland-egl.sh"
         cp "$TL_OUT/mesa-wayland-egl" "$TL_ASSETS/$asset"
         ;;

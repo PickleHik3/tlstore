@@ -97,7 +97,7 @@ index cfb921d..4283bd7 100644
     /* Set to true if the implementation is ok with linear WSI images. */
     bool wants_linear;
 diff --git i/src/vulkan/wsi/wsi_common_drm.c w/src/vulkan/wsi/wsi_common_drm.c
-index dbf65b2..53c358e 100644
+index dbf65b2..4f00349 100644
 --- i/src/vulkan/wsi/wsi_common_drm.c
 +++ w/src/vulkan/wsi/wsi_common_drm.c
 @@ -209,6 +209,30 @@ wsi_signal_dma_buf_from_semaphore(const struct wsi_swapchain *chain,
@@ -131,14 +131,20 @@ index dbf65b2..53c358e 100644
  static const struct vk_sync_type *
  get_sync_file_sync_type(struct vk_device *device,
                          enum vk_sync_features req_features)
-@@ -373,10 +397,13 @@ wsi_drm_init_swapchain_implicit_sync(struct wsi_swapchain *chain)
+@@ -373,11 +397,21 @@ wsi_drm_init_swapchain_implicit_sync(struct wsi_swapchain *chain)
     if (chain->image_info.explicit_sync)
        return VK_SUCCESS;
  
 -   VkResult result =
 -      wsi_drm_check_dma_buf_sync_file_import_export(chain->wsi, chain->device);
 -   if (result == VK_ERROR_FEATURE_NOT_PRESENT)
--      return VK_SUCCESS;
++   /* Under the sw option stock Mesa never gets here with a working check (it
++    * leaves GetMemoryFdKHR unloaded); keep that for every chain that does not
++    * hand its fence over, whose images may be CPU ones with no dma-buf.
++    */
++   if (chain->wsi->sw && !chain->image_info.acquire_sync_file)
+       return VK_SUCCESS;
+ 
 +   /* A sync_file handed to the window system needs no dma-buf ioctls. */
 +   if (!chain->image_info.acquire_sync_file) {
 +      VkResult result =
@@ -146,10 +152,11 @@ index dbf65b2..53c358e 100644
 +      if (result == VK_ERROR_FEATURE_NOT_PRESENT)
 +         return VK_SUCCESS;
 +   }
- 
++
     /* If we got here, all our checks pass.  Create the actual semaphore */
     const VkExportSemaphoreCreateInfo export_info = {
-@@ -591,6 +618,7 @@ wsi_configure_native_image(const struct wsi_swapchain *chain,
+       .sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO,
+@@ -591,6 +625,7 @@ wsi_configure_native_image(const struct wsi_swapchain *chain,
        return result;
  
     info->explicit_sync = params->explicit_sync;
@@ -157,7 +164,7 @@ index dbf65b2..53c358e 100644
  
     if (params->num_modifier_lists == 0) {
        /* If we don't have modifiers, fall back to the legacy "scanout" flag */
-@@ -893,6 +921,7 @@ wsi_configure_prime_image(UNUSED const struct wsi_swapchain *chain,
+@@ -893,6 +928,7 @@ wsi_configure_prime_image(UNUSED const struct wsi_swapchain *chain,
        return result;
  
     info->explicit_sync = params->explicit_sync;

@@ -1,5 +1,5 @@
 #!/bin/bash
-# build-mesa-wayland-egl.sh — Termux's Mesa libEGL_mesa.so.0 rebuilt with one patch, packed as a
+# build-mesa-wayland-egl.sh — Termux's Mesa libEGL_mesa.so.0 and Turnip rebuilt with two patches, packed as a
 # small overlay for tlstore's mesa-wayland-egl item (an archive item), on a Linux host with Docker.
 #
 # Under Termux Launcher's Wayland Display there is no DRM render node, so stock Mesa's Wayland EGL
@@ -137,6 +137,9 @@ if [ -n "$icd_deb" ]; then
     printf '{\n    "ICD": {\n        "api_version": "%s",\n        "library_arch": "64",\n        "library_path": "%s/lib/libvulkan_freedreno.so"\n    },\n    "file_format_version": "1.0.1"\n}\n' \
         "$api" "$OVERLAY_DIR" > "$icd"
     chmod 644 "$stage/lib/libvulkan_freedreno.so" "$icd"
+elif [ "$TL_TERMUX_ARCH" = aarch64 ]; then
+    echo "error: the build left no mesa-vulkan-icd-freedreno .deb for aarch64" >&2
+    exit 1
 fi
 cp "$LAUNCHER_SCRIPT" "$stage/bin/tl-mesa-wayland"
 chmod 755 "$stage/bin/tl-mesa-wayland"
