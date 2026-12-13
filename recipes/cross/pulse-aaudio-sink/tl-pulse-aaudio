@@ -1,0 +1,5 @@
+#!/system/bin/sh
+# Prints the patched module-aaudio-sink.so the launcher's sound server loads in place of Termux's
+# (an archive item needs a program; the module is what matters).
+here=$(cd "$(dirname "$0")/.." && pwd)
+printf '%s\n' "$here/lib/module-aaudio-sink.so"

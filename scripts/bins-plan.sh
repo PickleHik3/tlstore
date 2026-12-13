@@ -44,6 +44,7 @@ musl-runtime -                     musl-libgcc,musl-libstdcxx
 launcher-skills any                skill-termux-launcher,skill-termux-launcher-speak
 herdr-nightglass any               herdr-nightglass
 mesa-wayland-egl -                 mesa-wayland-egl
+pulse-aaudio-sink -                pulse-aaudio-sink
 '
 
 known() { printf '%s\n' "$TOOLS" | awk 'NF { print $1 }'; }

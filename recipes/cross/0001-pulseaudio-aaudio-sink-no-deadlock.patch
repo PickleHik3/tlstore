@@ -1,0 +1,172 @@
+From: Termux Launcher <tlstore>
+Subject: [PATCH] pulseaudio: module-aaudio-sink: stop and close the stream off the sink thread
+
+Stopping or closing an AAudio callback stream waits for its data callback to return, and the data
+callback waits for the sink's thread (pa_asyncmsgq_send). The sink closed or stopped the stream on
+that same thread when it suspended, so whenever a callback was in flight the server deadlocked and
+stopped answering; module-suspend-on-idle suspends the sink 5 s after the last sound, so play,
+pause for five seconds, play hung within 2-21 cycles on a phone (2026-12-13, every AAudio mode).
+The stream is now stopped and closed on a detached thread, and a callback for a stream that is no
+longer the sink's returns silence and STOP without waiting. pa__done waits (up to 2 s) for those
+threads before it frees the sink's data, since their callbacks read it. 60 cycles, no hang, no
+thread growth, a clean shutdown; the stock module hung on the first cycle of the same test.
+
+--- a/packages/pulseaudio/module-aaudio-sink.c
++++ b/packages/pulseaudio/module-aaudio-sink.c
+@@ -22,6 +22,9 @@
+ #endif
+ 
+ #include <stdlib.h>
++#include <pthread.h>
++#include <string.h>
++#include <time.h>
+ #include <stdio.h>
+ #include <errno.h>
+ #include <unistd.h>
+@@ -88,8 +91,79 @@
+     AAudioStreamBuilder *builder;
+     AAudioStream *stream;
+     pa_sample_spec ss;
++
++    /* Streams still being stopped or closed off the sink's thread; pa__done waits for them. */
++    pthread_mutex_t closers_lock;
++    pthread_cond_t closers_done;
++    int closers;
++};
++
++/* Stopping or closing a callback stream waits for its data callback to return, and the data
++ * callback waits for this sink's thread to render (pa_asyncmsgq_send). Doing either on the sink's
++ * thread deadlocks whenever a callback is in flight: the server stops answering after the sink
++ * suspends on idle. So the stream is stopped and closed on a thread of its own, while the sink's
++ * thread goes on rendering (silence, once suspended) until the callback sees it is stopping. */
++struct closing {
++    struct userdata *u;
++    AAudioStream *stream;
++    bool close;
+ };
+ 
++static void *close_stream(void *arg) {
++    struct closing *c = arg;
++    struct userdata *u = c->u;
++
++    AAudioStream_requestStop(c->stream);
++    if (c->close)
++        AAudioStream_close(c->stream);
++    pa_xfree(c);
++
++    pthread_mutex_lock(&u->closers_lock);
++    u->closers--;
++    pthread_cond_broadcast(&u->closers_done);
++    pthread_mutex_unlock(&u->closers_lock);
++    return NULL;
++}
++
++static void stop_stream_async(struct userdata *u, bool close) {
++    pthread_t t;
++    struct closing *c;
++
++    if (!u->stream)
++        return;
++    c = pa_xnew(struct closing, 1);
++    c->u = u;
++    c->stream = u->stream;
++    c->close = close;
++    if (close)
++        u->stream = NULL;
++    pthread_mutex_lock(&u->closers_lock);
++    u->closers++;
++    pthread_mutex_unlock(&u->closers_lock);
++    if (pthread_create(&t, NULL, close_stream, c) == 0)
++        pthread_detach(t);
++    else
++        close_stream(c);
++}
++
++/* Waits up to two seconds for every stream stop_stream_async started to finish. */
++static bool wait_for_closers(struct userdata *u) {
++    struct timespec until;
++    bool done;
++
++    clock_gettime(CLOCK_REALTIME, &until);
++    until.tv_sec += 2;
++    pthread_mutex_lock(&u->closers_lock);
++    while (u->closers > 0)
++        if (pthread_cond_timedwait(&u->closers_done, &u->closers_lock, &until) != 0)
++            break;
++    done = u->closers == 0;
++    pthread_mutex_unlock(&u->closers_lock);
++    if (!done)
++        pa_log_warn("An AAudio stream did not close; leaving its sink's data allocated.");
++    return done;
++}
++
+ static const char* const valid_modargs[] = {
+     "sink_name",
+     "sink_properties",
+@@ -120,6 +194,12 @@
+ 
+     pa_assert(u);
+ 
++    /* A stream being stopped or closed (no longer the sink's): end its callbacks at once. */
++    if (stream != u->stream) {
++        memset(audioData, 0, (size_t) numFrames * u->frame_size);
++        return AAUDIO_CALLBACK_RESULT_STOP;
++    }
++
+     return pa_asyncmsgq_send(u->aaudio_msgq, PA_MSGOBJECT(u->sink), SINK_MESSAGE_RENDER, audioData, numFrames, NULL);
+ }
+ 
+@@ -247,10 +327,9 @@
+ 
+     if (PA_SINK_IS_OPENED(s->thread_info.state) &&
+         (state == PA_SINK_SUSPENDED || state == PA_SINK_UNLINKED)) {
+-        if (!u->no_close)
+-            AAudioStream_close(u->stream);
+-        else
+-            AAudioStream_requestStop(u->stream);
++        /* An unlinked sink is going away: close even with no_close, so no callback of its stream
++         * waits on a sink thread that is about to stop. */
++        stop_stream_async(u, !u->no_close || state == PA_SINK_UNLINKED);
+     } else if (s->thread_info.state == PA_SINK_SUSPENDED && PA_SINK_IS_OPENED(state)) {
+         if (AAudioStream_requestStart(u->stream) < 0)
+             pa_log("AAudioStream_requestStart() failed.");
+@@ -260,7 +339,7 @@
+                 pa_log("AAudioStream_requestStart() failed.");
+         } else {
+             if (!u->no_close)
+-                AAudioStream_close(u->stream);
++                stop_stream_async(u, true);
+         }
+     }
+     return 0;
+@@ -310,6 +389,8 @@
+     pa_assert(m);
+ 
+     m->userdata = u = pa_xnew0(struct userdata, 1);
++    pthread_mutex_init(&u->closers_lock, NULL);
++    pthread_cond_init(&u->closers_done, NULL);
+ 
+     u->core = m->core;
+     u->module = m;
+@@ -434,6 +515,13 @@
+ 
+     pa_thread_mq_done(&u->thread_mq);
+ 
++    /* A stream still closing calls back into u: wait for it. Its callback answers at once now that
++     * the stream is no longer the sink's, so this is short; if it is not (a stopped, not closed,
++     * stream whose callback waits on the sink thread that just ended), leave u allocated rather
++     * than free it under that callback. */
++    if (!wait_for_closers(u))
++        return;
++
+     if (u->sink)
+         pa_sink_unref(u->sink);
+ 
+@@ -446,5 +534,7 @@
+     if (u->rtpoll)
+         pa_rtpoll_free(u->rtpoll);
+ 
++    pthread_cond_destroy(&u->closers_done);
++    pthread_mutex_destroy(&u->closers_lock);
+     pa_xfree(u);
+ }

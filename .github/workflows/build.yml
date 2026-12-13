@@ -39,7 +39,7 @@ on:
   workflow_dispatch:
     inputs:
       tools:
-        description: "Tools to build: all, or a comma list of btop, tl-priv, tuios-cpu, kitten, tuios, sigye, herdr, herdr-core, herdr-gui, terminal-browser, fastfetch, dawn, musl-loader, musl-runtime, launcher-skills, herdr-nightglass, mesa-wayland-egl"
+        description: "Tools to build: all, or a comma list of btop, tl-priv, tuios-cpu, kitten, tuios, sigye, herdr, herdr-core, herdr-gui, terminal-browser, fastfetch, dawn, musl-loader, musl-runtime, launcher-skills, herdr-nightglass, mesa-wayland-egl, pulse-aaudio-sink"
         required: false
         default: "all"
       trial:
@@ -120,9 +120,10 @@ jobs:
 
       # kitten and tuios need the NDK only on x86_64, where its link goes through the NDK's clang.
       # musl-runtime, launcher-skills and herdr-nightglass are fetched or packed, not built.
-      # mesa-wayland-egl is built inside Termux's Docker package-builder image, so it needs no NDK.
+      # mesa-wayland-egl and pulse-aaudio-sink are built inside Termux's Docker package-builder
+      # image, so they need no NDK.
       - name: NDK
-        if: matrix.tool != 'musl-runtime' && matrix.tool != 'launcher-skills' && matrix.tool != 'herdr-nightglass' && matrix.tool != 'mesa-wayland-egl' && ((matrix.tool != 'kitten' && matrix.tool != 'tuios') || matrix.arch == 'x86_64')
+        if: matrix.tool != 'musl-runtime' && matrix.tool != 'launcher-skills' && matrix.tool != 'herdr-nightglass' && matrix.tool != 'mesa-wayland-egl' && matrix.tool != 'pulse-aaudio-sink' && ((matrix.tool != 'kitten' && matrix.tool != 'tuios') || matrix.arch == 'x86_64')
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" >/dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
@@ -156,9 +157,9 @@ jobs:
         with:
           version: 10.13.1
 
-      # Termux's package-builder image is about 10 GB and the mesa build needs room beside it.
-      - name: Free disk for the mesa build
-        if: matrix.tool == 'mesa-wayland-egl'
+      # Termux's package-builder image is about 10 GB and its builds need room beside it.
+      - name: Free disk for the package-builder builds
+        if: matrix.tool == 'mesa-wayland-egl' || matrix.tool == 'pulse-aaudio-sink'
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
           df -h /

@@ -266,6 +266,12 @@ case "$tool" in
         "$SCRIPT_DIR/build-mesa-wayland-egl.sh"
         cp "$TL_OUT/mesa-wayland-egl" "$TL_ASSETS/$asset"
         ;;
+    pulse-aaudio-sink)
+        # Termux's own pulseaudio build in its Docker package-builder image, patched; the asset is
+        # a .tar.gz overlay (an archive item) holding that one module.
+        "$SCRIPT_DIR/build-pulse-aaudio-sink.sh"
+        cp "$TL_OUT/pulse-aaudio-sink" "$TL_ASSETS/$asset"
+        ;;
     musl-loader)
         ndk_clang_as_clang "$TL_MUSL_TARGET"
         # Its shebang is Termux's sh; the script itself is POSIX.
