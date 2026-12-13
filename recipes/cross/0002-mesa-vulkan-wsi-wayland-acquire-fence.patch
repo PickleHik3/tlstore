@@ -1,0 +1,431 @@
+diff --git i/src/loader/meson.build w/src/loader/meson.build
+index 876ad9f..b472887 100644
+--- i/src/loader/meson.build
++++ w/src/loader/meson.build
+@@ -11,6 +11,7 @@ if with_platform_wayland
+     'presentation-time': mod_wl.find_protocol('presentation-time'),
+     'tearing-control-v1': mod_wl.find_protocol('tearing-control', state : 'staging', version : 1),
+     'linux-drm-syncobj-v1': mod_wl.find_protocol('linux-drm-syncobj', state : 'staging', version : 1),
++    'linux-explicit-synchronization-v1': mod_wl.find_protocol('linux-explicit-synchronization', state : 'unstable', version : 1),
+     'color-management-v1': mod_wl.find_protocol('color-management', state : 'staging', version : 1)
+   }
+   wp_files = {}
+diff --git i/src/vulkan/wsi/meson.build w/src/vulkan/wsi/meson.build
+index bc23ebe..0a456f1 100644
+--- i/src/vulkan/wsi/meson.build
++++ w/src/vulkan/wsi/meson.build
+@@ -24,6 +24,7 @@ if with_platform_wayland
+   files_vulkan_wsi += wp_files['tearing-control-v1']
+   links_vulkan_wsi += libloader_wayland_helper
+   files_vulkan_wsi += wp_files['linux-drm-syncobj-v1']
++  files_vulkan_wsi += wp_files['linux-explicit-synchronization-v1']
+   files_vulkan_wsi += wp_files['color-management-v1']
+ endif
+ 
+diff --git i/src/vulkan/wsi/wsi_common.c w/src/vulkan/wsi/wsi_common.c
+index f40f078..c6b53c7 100644
+--- i/src/vulkan/wsi/wsi_common.c
++++ w/src/vulkan/wsi/wsi_common.c
+@@ -87,6 +87,7 @@ wsi_device_init(struct wsi_device *wsi,
+    wsi->pdevice = pdevice;
+    wsi->supports_scanout = true;
+    wsi->sw = device_options->sw_device || (WSI_DEBUG & WSI_DEBUG_SW);
++   wsi->sw_device = device_options->sw_device;
+    wsi->wants_linear = (WSI_DEBUG & WSI_DEBUG_LINEAR) != 0;
+    wsi->x11.extra_xwayland_image = device_options->extra_xwayland_image;
+    wsi->wayland.disable_timestamps = (WSI_DEBUG & WSI_DEBUG_NOWLTS) != 0;
+@@ -218,7 +219,7 @@ wsi_device_init(struct wsi_device *wsi,
+    WSI_GET_CB(GetImageDrmFormatModifierPropertiesEXT);
+    WSI_GET_CB(GetImageMemoryRequirements);
+    WSI_GET_CB(GetImageSubresourceLayout);
+-   if (!wsi->sw)
++   if (!wsi->sw_device)
+       WSI_GET_CB(GetMemoryFdKHR);
+    WSI_GET_CB(GetPhysicalDeviceCalibrateableTimeDomainsKHR);
+    WSI_GET_CB(GetPhysicalDeviceProperties);
+@@ -500,6 +501,7 @@ wsi_swapchain_init(const struct wsi_device *wsi,
+    VkResult result;
+ 
+    memset(chain, 0, sizeof(*chain));
++   chain->acquire_sync_file_fd = -1;
+ 
+    vk_object_base_init(device, &chain->base, VK_OBJECT_TYPE_SWAPCHAIN_KHR);
+ 
+@@ -662,6 +664,9 @@ wsi_swapchain_finish(struct wsi_swapchain *chain)
+ {
+    wsi_destroy_image_info(chain, &chain->image_info);
+ 
++   if (chain->acquire_sync_file_fd >= 0)
++      close(chain->acquire_sync_file_fd);
++
+    if (chain->fences) {
+       for (unsigned i = 0; i < chain->image_count; i++)
+          chain->wsi->DestroyFence(chain->device, chain->fences[i], &chain->alloc);
+@@ -2878,7 +2883,10 @@ wsi_common_queue_present(const struct wsi_device *wsi,
+       if (swapchain->dma_buf_semaphore != VK_NULL_HANDLE) {
+ #ifdef HAVE_LIBDRM
+          assert(!swapchain->image_info.explicit_sync);
+-         results[i] = wsi_signal_dma_buf_from_semaphore(swapchain, image);
++         if (swapchain->image_info.acquire_sync_file)
++            results[i] = wsi_export_acquire_sync_file(swapchain);
++         else
++            results[i] = wsi_signal_dma_buf_from_semaphore(swapchain, image);
+          if (results[i] != VK_SUCCESS)
+             continue;
+ #else
+@@ -2886,7 +2894,8 @@ wsi_common_queue_present(const struct wsi_device *wsi,
+ #endif
+       }
+ 
+-      if (wsi->sw) {
++      /* A chain that hands its acquire fence over leaves the wait to the window system. */
++      if (wsi->sw && !swapchain->image_info.acquire_sync_file) {
+          wsi->WaitForFences(vk_device_to_handle(dev),
+                             1, &swapchain->fences[image_index], true, ~0ull);
+       }
+diff --git i/src/vulkan/wsi/wsi_common.h w/src/vulkan/wsi/wsi_common.h
+index cfb921d..4283bd7 100644
+--- i/src/vulkan/wsi/wsi_common.h
++++ w/src/vulkan/wsi/wsi_common.h
+@@ -164,6 +164,8 @@ struct wsi_device {
+ 
+ 
+    bool sw;
++   /* sw because the device renders on the CPU, not only because MESA_VK_WSI_DEBUG=sw asks. */
++   bool sw_device;
+ 
+    /* Set to true if the implementation is ok with linear WSI images. */
+    bool wants_linear;
+diff --git i/src/vulkan/wsi/wsi_common_drm.c w/src/vulkan/wsi/wsi_common_drm.c
+index dbf65b2..4f00349 100644
+--- i/src/vulkan/wsi/wsi_common_drm.c
++++ w/src/vulkan/wsi/wsi_common_drm.c
+@@ -209,6 +209,30 @@ wsi_signal_dma_buf_from_semaphore(const struct wsi_swapchain *chain,
+    return result;
+ }
+ 
++/**
++ * Exports the dma_buf_semaphore's sync_file for the window system to wait on,
++ * replacing any one not yet sent.
++ */
++VkResult
++wsi_export_acquire_sync_file(struct wsi_swapchain *chain)
++{
++   const VkSemaphoreGetFdInfoKHR get_fd_info = {
++      .sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR,
++      .semaphore = chain->dma_buf_semaphore,
++      .handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT,
++   };
++   int sync_file_fd = -1;
++   VkResult result = chain->wsi->GetSemaphoreFdKHR(chain->device, &get_fd_info,
++                                                   &sync_file_fd);
++   if (result != VK_SUCCESS)
++      return result;
++
++   if (chain->acquire_sync_file_fd >= 0)
++      close(chain->acquire_sync_file_fd);
++   chain->acquire_sync_file_fd = sync_file_fd;
++   return VK_SUCCESS;
++}
++
+ static const struct vk_sync_type *
+ get_sync_file_sync_type(struct vk_device *device,
+                         enum vk_sync_features req_features)
+@@ -373,11 +397,21 @@ wsi_drm_init_swapchain_implicit_sync(struct wsi_swapchain *chain)
+    if (chain->image_info.explicit_sync)
+       return VK_SUCCESS;
+ 
+-   VkResult result =
+-      wsi_drm_check_dma_buf_sync_file_import_export(chain->wsi, chain->device);
+-   if (result == VK_ERROR_FEATURE_NOT_PRESENT)
++   /* Under the sw option stock Mesa never gets here with a working check (it
++    * leaves GetMemoryFdKHR unloaded); keep that for every chain that does not
++    * hand its fence over, whose images may be CPU ones with no dma-buf.
++    */
++   if (chain->wsi->sw && !chain->image_info.acquire_sync_file)
+       return VK_SUCCESS;
+ 
++   /* A sync_file handed to the window system needs no dma-buf ioctls. */
++   if (!chain->image_info.acquire_sync_file) {
++      VkResult result =
++         wsi_drm_check_dma_buf_sync_file_import_export(chain->wsi, chain->device);
++      if (result == VK_ERROR_FEATURE_NOT_PRESENT)
++         return VK_SUCCESS;
++   }
++
+    /* If we got here, all our checks pass.  Create the actual semaphore */
+    const VkExportSemaphoreCreateInfo export_info = {
+       .sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO,
+@@ -591,6 +625,7 @@ wsi_configure_native_image(const struct wsi_swapchain *chain,
+       return result;
+ 
+    info->explicit_sync = params->explicit_sync;
++   info->acquire_sync_file = params->acquire_sync_file;
+ 
+    if (params->num_modifier_lists == 0) {
+       /* If we don't have modifiers, fall back to the legacy "scanout" flag */
+@@ -893,6 +928,7 @@ wsi_configure_prime_image(UNUSED const struct wsi_swapchain *chain,
+       return result;
+ 
+    info->explicit_sync = params->explicit_sync;
++   info->acquire_sync_file = params->acquire_sync_file;
+ 
+    wsi_configure_buffer_image(chain, pCreateInfo,
+                               WSI_PRIME_LINEAR_STRIDE_ALIGN, 4096,
+diff --git i/src/vulkan/wsi/wsi_common_private.h w/src/vulkan/wsi/wsi_common_private.h
+index 3d2cd7d..0838b2c 100644
+--- i/src/vulkan/wsi/wsi_common_private.h
++++ w/src/vulkan/wsi/wsi_common_private.h
+@@ -67,6 +67,8 @@ struct wsi_drm_image_params {
+    bool same_gpu;
+    /* See wsi_image_info.explicit_sync. */
+    bool explicit_sync;
++   /* See wsi_image_info.acquire_sync_file. */
++   bool acquire_sync_file;
+ 
+    uint32_t num_modifier_lists;
+    const uint32_t *num_modifiers;
+@@ -106,6 +108,12 @@ struct wsi_image_info {
+     */
+    bool explicit_sync;
+ 
++   /* The window system takes a sync_file per present as the image's acquire
++    * fence: the dma_buf_semaphore is exported into
++    * wsi_swapchain.acquire_sync_file_fd instead of into the dma-buf.
++    */
++   bool acquire_sync_file;
++
+    bool prime_use_linear_modifier;
+ 
+    /* Not really part of VkImageCreateInfo but needed to figure out the
+@@ -250,6 +258,10 @@ struct wsi_swapchain {
+     * create_sync_for_memory().
+     */
+    VkSemaphore dma_buf_semaphore;
++   /* With image_info.acquire_sync_file: the sync_file of the latest present, for the
++    * backend's queue_present to send and close. -1 when none.
++    */
++   int acquire_sync_file_fd;
+ 
+    struct wsi_image_info image_info;
+    uint32_t image_count;
+@@ -504,6 +516,9 @@ wsi_drm_wait_for_explicit_sync_release(struct wsi_swapchain *chain,
+ VkResult
+ wsi_drm_init_swapchain_implicit_sync(struct wsi_swapchain *chain);
+ 
++VkResult
++wsi_export_acquire_sync_file(struct wsi_swapchain *chain);
++
+ #endif
+ 
+ struct wsi_interface {
+diff --git i/src/vulkan/wsi/wsi_common_wayland.c w/src/vulkan/wsi/wsi_common_wayland.c
+index 8a1e86f..3ca0240 100644
+--- i/src/vulkan/wsi/wsi_common_wayland.c
++++ w/src/vulkan/wsi/wsi_common_wayland.c
+@@ -47,6 +47,7 @@
+ #include "linux-dmabuf-v1-client-protocol.h"
+ #include "presentation-time-client-protocol.h"
+ #include "linux-drm-syncobj-v1-client-protocol.h"
++#include "linux-explicit-synchronization-unstable-v1-client-protocol.h"
+ #include "tearing-control-v1-client-protocol.h"
+ #include "color-management-v1-client-protocol.h"
+ 
+@@ -112,6 +113,8 @@ struct wsi_wl_display {
+    struct zwp_linux_dmabuf_feedback_v1 *wl_dmabuf_feedback;
+    struct wp_tearing_control_manager_v1 *tearing_control_manager;
+    struct wp_linux_drm_syncobj_manager_v1 *wl_syncobj;
++   /* Takes a sync_file per commit as the buffer's acquire fence. */
++   struct zwp_linux_explicit_synchronization_v1 *wl_explicit_sync;
+ 
+    struct wp_color_manager_v1 *color_manager;
+ 
+@@ -197,6 +200,7 @@ struct wsi_wl_swapchain {
+    struct wp_fifo_v1 *fifo;
+    struct wp_commit_timer_v1 *commit_timer;
+    struct wp_linux_drm_syncobj_surface_v1 *wl_syncobj_surface;
++   struct zwp_linux_surface_synchronization_v1 *wl_explicit_sync_surface;
+ 
+    struct wl_callback *frame;
+ 
+@@ -264,6 +268,25 @@ wsi_wl_use_explicit_sync(struct wsi_wl_display *display, struct wsi_device *devi
+           display->wl_syncobj != NULL;
+ }
+ 
++static bool
++wsi_wl_device_exports_sync_file(const struct wsi_device *device)
++{
++   return !device->sw_device &&
++          (device->semaphore_export_handle_types & VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT);
++}
++
++/* The acquire fence goes over zwp_linux_explicit_synchronization_v1 as a
++ * sync_file, for drivers with no DRM syncobj timeline (Turnip on KGSL) and
++ * kernels without the dma-buf sync_file ioctls.
++ */
++static bool
++wsi_wl_use_acquire_sync_file(struct wsi_wl_display *display, struct wsi_device *device)
++{
++   return !display->sw && display->wl_explicit_sync != NULL &&
++          !wsi_wl_use_explicit_sync(display, device) &&
++          wsi_wl_device_exports_sync_file(device);
++}
++
+ enum wsi_wl_fmt_flag {
+    WSI_WL_FMT_ALPHA = 1 << 0,
+    WSI_WL_FMT_OPAQUE = 1 << 1,
+@@ -1518,6 +1541,9 @@ registry_handle_global(void *data, struct wl_registry *registry,
+       } else if (strcmp(interface, wp_linux_drm_syncobj_manager_v1_interface.name) == 0) {
+          display->wl_syncobj =
+             wl_registry_bind(registry, name, &wp_linux_drm_syncobj_manager_v1_interface, 1);
++      } else if (strcmp(interface, zwp_linux_explicit_synchronization_v1_interface.name) == 0) {
++         display->wl_explicit_sync =
++            wl_registry_bind(registry, name, &zwp_linux_explicit_synchronization_v1_interface, 1);
+ #ifdef MESA_WL_FIXES_VERSION
+       } else if (strcmp(interface, wl_fixes_interface.name) == 0) {
+          display->wl_fixes =
+@@ -1578,6 +1604,55 @@ static const struct wl_registry_listener registry_listener = {
+    registry_handle_global_remove
+ };
+ 
++/* Under MESA_VK_WSI_DEBUG=sw the CPU waits for each frame and copies it into
++ * shared memory, so that a compositor that cannot tell a finished dma-buf from
++ * one still being drawn sees only finished frames. A compositor that takes an
++ * acquire fence per commit can tell, so with it the frame stays a dma-buf and
++ * the fence goes with it. Looked up on a registry of its own, before the
++ * display binds anything for one path or the other.
++ */
++struct wsi_wl_fence_probe {
++   bool dmabuf;
++   bool explicit_sync;
++};
++
++static void
++fence_probe_global(void *data, struct wl_registry *registry,
++                   uint32_t name, const char *interface, uint32_t version)
++{
++   struct wsi_wl_fence_probe *probe = data;
++
++   if (strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0 && version >= 3)
++      probe->dmabuf = true;
++   else if (strcmp(interface, zwp_linux_explicit_synchronization_v1_interface.name) == 0)
++      probe->explicit_sync = true;
++}
++
++static void
++fence_probe_global_remove(void *data, struct wl_registry *registry, uint32_t name)
++{
++}
++
++static const struct wl_registry_listener fence_probe_listener = {
++   fence_probe_global,
++   fence_probe_global_remove,
++};
++
++static bool
++wsi_wl_display_takes_acquire_fences(struct wsi_wl_display *display)
++{
++   struct wsi_wl_fence_probe probe = { 0 };
++   struct wl_registry *registry =
++      wl_display_get_registry(display->wl_display_wrapper);
++   if (!registry)
++      return false;
++
++   wl_registry_add_listener(registry, &fence_probe_listener, &probe);
++   wl_display_roundtrip_queue(display->wl_display, display->queue);
++   wl_registry_destroy(registry);
++   return probe.dmabuf && probe.explicit_sync;
++}
++
+ static void
+ wsi_wl_display_finish(struct wsi_wl_display *display)
+ {
+@@ -1597,6 +1672,8 @@ wsi_wl_display_finish(struct wsi_wl_display *display)
+       wl_shm_destroy(display->wl_shm);
+    if (display->wl_syncobj)
+       wp_linux_drm_syncobj_manager_v1_destroy(display->wl_syncobj);
++   if (display->wl_explicit_sync)
++      zwp_linux_explicit_synchronization_v1_destroy(display->wl_explicit_sync);
+    if (display->wl_dmabuf)
+       zwp_linux_dmabuf_v1_destroy(display->wl_dmabuf);
+    if (display->wp_presentation_notwrapped)
+@@ -1650,6 +1727,10 @@ wsi_wl_display_init(struct wsi_wayland *wsi_wl,
+    wl_proxy_set_queue((struct wl_proxy *) display->wl_display_wrapper,
+                       display->queue);
+ 
++   if (display->sw && wsi_wl_device_exports_sync_file(wsi_wl->wsi) &&
++       wsi_wl_display_takes_acquire_fences(display))
++      display->sw = false;
++
+    struct wl_registry *registry =
+       wl_display_get_registry(display->wl_display_wrapper);
+    if (!registry) {
+@@ -3414,6 +3495,14 @@ wsi_wl_swapchain_queue_present(struct wsi_swapchain *wsi_chain,
+                                                         (uint32_t)(release_point & 0xffffffff));
+    }
+ 
++   if (chain->wl_explicit_sync_surface && chain->base.acquire_sync_file_fd >= 0) {
++      /* libwayland sends a duplicate; the commit below carries it. */
++      zwp_linux_surface_synchronization_v1_set_acquire_fence(chain->wl_explicit_sync_surface,
++                                                             chain->base.acquire_sync_file_fd);
++      close(chain->base.acquire_sync_file_fd);
++      chain->base.acquire_sync_file_fd = -1;
++   }
++
+    assert(image_index < chain->base.image_count);
+    wl_surface_attach(wsi_wl_surface->wayland_surface.wrapper,
+                      chain->images[image_index].wayland_buffer.buffer, 0, 0);
+@@ -3770,6 +3859,8 @@ wsi_wl_swapchain_chain_free(struct wsi_wl_swapchain *chain,
+       wp_tearing_control_v1_destroy(chain->tearing_control);
+    if (chain->wl_syncobj_surface)
+       wp_linux_drm_syncobj_surface_v1_destroy(chain->wl_syncobj_surface);
++   if (chain->wl_explicit_sync_surface)
++      zwp_linux_surface_synchronization_v1_destroy(chain->wl_explicit_sync_surface);
+    if (chain->color.color_surface)
+       wp_color_management_surface_v1_destroy(chain->color.color_surface);
+ 
+@@ -3889,6 +3980,10 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+          wp_linux_drm_syncobj_surface_v1_destroy(old_chain->wl_syncobj_surface);
+          old_chain->wl_syncobj_surface = NULL;
+       }
++      if (old_chain->wl_explicit_sync_surface) {
++         zwp_linux_surface_synchronization_v1_destroy(old_chain->wl_explicit_sync_surface);
++         old_chain->wl_explicit_sync_surface = NULL;
++      }
+       if (old_chain->color.color_surface) {
+          wp_color_management_surface_v1_destroy(old_chain->color.color_surface);
+          old_chain->color.color_surface = NULL;
+@@ -3943,7 +4038,7 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+    struct wsi_drm_image_params drm_image_params;
+    uint32_t num_drm_modifiers = 0;
+    const uint64_t *drm_modifiers = NULL;
+-   if (wsi_device->sw) {
++   if (wsi_wl_surface->display->sw) {
+       cpu_image_params = (struct wsi_cpu_image_params) {
+          .base.image_type = WSI_IMAGE_TYPE_CPU,
+       };
+@@ -3960,6 +4055,7 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+          .base.image_type = WSI_IMAGE_TYPE_DRM,
+          .same_gpu = wsi_wl_surface->display->same_gpu,
+          .explicit_sync = wsi_wl_use_explicit_sync(wsi_wl_surface->display, wsi_device),
++         .acquire_sync_file = wsi_wl_use_acquire_sync_file(wsi_wl_surface->display, wsi_device),
+       };
+       /* Use explicit DRM format modifiers when both the server and the driver
+        * support them.
+@@ -4111,6 +4207,16 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+       }
+    }
+ 
++   if (chain->base.image_info.acquire_sync_file) {
++      chain->wl_explicit_sync_surface =
++         zwp_linux_explicit_synchronization_v1_get_synchronization(dpy->wl_explicit_sync,
++                                                                   chain->wsi_wl_surface->wayland_surface.wrapper);
++      if (!chain->wl_explicit_sync_surface) {
++         result = VK_ERROR_OUT_OF_HOST_MEMORY;
++         goto fail_free_wl_chain;
++      }
++   }
++
+    if (needs_color_surface(dpy, chain->color.colorspace)) {
+       chain->color.color_surface =
+          wp_color_manager_v1_get_surface(dpy->color_manager,

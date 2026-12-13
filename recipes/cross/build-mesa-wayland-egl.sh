@@ -1,21 +1,31 @@
 #!/bin/bash
-# build-mesa-wayland-egl.sh — Termux's Mesa libEGL_mesa.so.0 rebuilt with one patch, packed as a
+# build-mesa-wayland-egl.sh — Termux's Mesa libEGL_mesa.so.0 and Turnip rebuilt with two patches, packed as a
 # small overlay for tlstore's mesa-wayland-egl item (an archive item), on a Linux host with Docker.
 #
 # Under Termux Launcher's Wayland Display there is no DRM render node, so stock Mesa's Wayland EGL
 # falls back to llvmpipe. 0001-mesa-egl-wayland-kopper-dri2-without-render-node.patch (the patch
 # Termux's packages/mesa would carry as 0020) makes the Wayland platform take the wl_shm + kopper
 # path with the GPU's Vulkan device when LIBGL_KOPPER_DRI2=1 is set, the way X11 already does. It
-# touches src/egl/drivers/dri2/platform_wayland.c only; every other library of the package is
-# byte for byte the stock one, so the overlay is that one library.
+# touches src/egl/drivers/dri2/platform_wayland.c only, so libEGL_mesa.so.0 is the EGL library of
+# the overlay; every library not in the overlay stays the stock one.
+#
+# 0002-mesa-vulkan-wsi-wayland-acquire-fence.patch (0021 in packages/mesa) lets the Vulkan
+# Wayland WSI hand each frame's "GPU finished" sync_file to the compositor over
+# zwp_linux_explicit_synchronization_v1, and stay on dma-bufs under MESA_VK_WSI_DEBUG=sw when the
+# compositor takes those fences. Turnip on KGSL has no DRM syncobj and pong-class kernels have no
+# dma-buf sync_file ioctls, so stock Mesa sends a frame with no fence at all. The WSI is linked
+# into each Vulkan driver, so the overlay also carries Turnip (libvulkan_freedreno.so) and an ICD
+# file naming it; Zink presents through the same WSI.
 #
 # The build is Termux's own: termux-packages at the pinned commit, the patch added to
 # packages/mesa, then `./scripts/run-docker.sh ./build-package.sh -I -a <arch> mesa` in Termux's
-# package-builder image (about 15 minutes, a 10 GB image). The library comes out of the resulting
-# mesa .deb.
+# package-builder image (about 15 minutes, a 10 GB image). The EGL library comes out of the
+# resulting mesa .deb, Turnip out of the mesa-vulkan-icd-freedreno .deb (aarch64 only).
 #
 # Output: $TL_OUT/mesa-wayland-egl, a .tar.gz with, at its top level,
 #   lib/libEGL_mesa.so.0   the patched library
+#   lib/libvulkan_freedreno.so                      Turnip with the patched WSI (aarch64 only)
+#   share/vulkan/icd.d/freedreno_icd.<arch>.json    its ICD file, naming it by absolute path
 #   MESA_VERSION           one line, the Termux mesa package version (as dpkg reports it) built from
 #   bin/tl-mesa-wayland    the program the item's wrapper runs; prints the lib directory
 #
@@ -38,6 +48,9 @@ TERMUX_PACKAGES_COMMIT=${TERMUX_PACKAGES_COMMIT:-d85d18f456d732d26d8b87d826155c2
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
 PATCH="$SCRIPT_DIR/0001-mesa-egl-wayland-kopper-dri2-without-render-node.patch"
+WSI_PATCH="$SCRIPT_DIR/0002-mesa-vulkan-wsi-wayland-acquire-fence.patch"
+# Where the item installs (items.tsv's install directory); the ICD file names Turnip by it.
+OVERLAY_DIR=/data/data/com.termux/files/usr/opt/tl-mesa-wayland
 LAUNCHER_SCRIPT="$SCRIPT_DIR/mesa-wayland-egl/tl-mesa-wayland"
 
 TL_OUT=${TL_OUT:-"$PWD/out"}
@@ -81,12 +94,15 @@ esac
 patch_name=0020-egl-wayland-kopper-dri2-without-render-node.patch
 [ ! -e "$src/packages/mesa/$patch_name" ] || { echo "error: packages/mesa already has $patch_name" >&2; exit 1; }
 cp "$PATCH" "$src/packages/mesa/$patch_name"
+wsi_patch_name=0021-vulkan-wsi-wayland-acquire-fence.patch
+[ ! -e "$src/packages/mesa/$wsi_patch_name" ] || { echo "error: packages/mesa already has $wsi_patch_name" >&2; exit 1; }
+cp "$WSI_PATCH" "$src/packages/mesa/$wsi_patch_name"
 
 echo "Building mesa $MESA_VERSION for $TL_TERMUX_ARCH in Termux's package-builder image..."
 (
     cd "$src"
     mkdir -p output
-    rm -f output/mesa_*.deb
+    rm -f output/mesa_*.deb output/mesa-vulkan-icd-freedreno_*.deb
     ./scripts/run-docker.sh ./build-package.sh -I -a "$TL_TERMUX_ARCH" mesa
 )
 
@@ -99,13 +115,32 @@ built_version=$(dpkg-deb -f "$deb" Version)
 }
 
 stage="$TL_BUILD_DIR/stage"
-rm -rf "$stage" "$TL_BUILD_DIR/deb-x"
+rm -rf "$stage" "$TL_BUILD_DIR/deb-x" "$TL_BUILD_DIR/icd-x"
 mkdir -p "$stage/lib" "$stage/bin" "$TL_BUILD_DIR/deb-x"
 dpkg-deb -x "$deb" "$TL_BUILD_DIR/deb-x"
 lib=$(find "$TL_BUILD_DIR/deb-x" -path '*/usr/lib/libEGL_mesa.so' -type f | head -1)
 [ -n "$lib" ] || { echo "error: no libEGL_mesa.so in $deb" >&2; exit 1; }
 cp "$lib" "$stage/lib/libEGL_mesa.so.0"
 printf '%s\n' "$MESA_VERSION" > "$stage/MESA_VERSION"
+# Turnip, where Termux builds it (its freedreno ICD package is aarch64 and arm only).
+icd_deb=$(find "$src/output" -name "mesa-vulkan-icd-freedreno_*_$TL_TERMUX_ARCH.deb" | head -1)
+if [ -n "$icd_deb" ]; then
+    mkdir -p "$TL_BUILD_DIR/icd-x" "$stage/share/vulkan/icd.d"
+    dpkg-deb -x "$icd_deb" "$TL_BUILD_DIR/icd-x"
+    turnip=$(find "$TL_BUILD_DIR/icd-x" -path '*/usr/lib/libvulkan_freedreno.so' -type f | head -1)
+    stock_icd=$(find "$TL_BUILD_DIR/icd-x" -name "freedreno_icd.*.json" -type f | head -1)
+    [ -n "$turnip" ] && [ -n "$stock_icd" ] || { echo "error: no Turnip library or ICD file in $icd_deb" >&2; exit 1; }
+    cp "$turnip" "$stage/lib/libvulkan_freedreno.so"
+    api=$(sed -n 's/.*"api_version": *"\([^"]*\)".*/\1/p' "$stock_icd" | head -1)
+    [ -n "$api" ] || { echo "error: no api_version in $stock_icd" >&2; exit 1; }
+    icd="$stage/share/vulkan/icd.d/$(basename "$stock_icd")"
+    printf '{\n    "ICD": {\n        "api_version": "%s",\n        "library_arch": "64",\n        "library_path": "%s/lib/libvulkan_freedreno.so"\n    },\n    "file_format_version": "1.0.1"\n}\n' \
+        "$api" "$OVERLAY_DIR" > "$icd"
+    chmod 644 "$stage/lib/libvulkan_freedreno.so" "$icd"
+elif [ "$TL_TERMUX_ARCH" = aarch64 ]; then
+    echo "error: the build left no mesa-vulkan-icd-freedreno .deb for aarch64" >&2
+    exit 1
+fi
 cp "$LAUNCHER_SCRIPT" "$stage/bin/tl-mesa-wayland"
 chmod 755 "$stage/bin/tl-mesa-wayland"
 chmod 644 "$stage/lib/libEGL_mesa.so.0" "$stage/MESA_VERSION"
