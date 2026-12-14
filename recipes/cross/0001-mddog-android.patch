@@ -1,0 +1,116 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index abae274..c3c9976 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,4 +1,4 @@
+-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
++#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
+ compile_error!("mddog runs on macOS and Linux");
+ 
+ #[doc(hidden)]
+diff --git a/src/render/remote.rs b/src/render/remote.rs
+index 2c6046b..8f0c05a 100644
+--- a/src/render/remote.rs
++++ b/src/render/remote.rs
+@@ -111,7 +111,9 @@ fn system_lookup(host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+ fn agent_with(lookup: Lookup, allow: Allow) -> ureq::Agent {
+     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+     let provider = if cfg!(target_os = "macos") { TlsProvider::NativeTls } else { TlsProvider::Rustls };
+-    let tls = TlsConfig::builder().provider(provider).root_certs(RootCerts::PlatformVerifier).build();
++    // Android's platform verifier needs a Java VM, which a terminal program doesn't have, so the bundled roots.
++    let roots = if cfg!(target_os = "android") { RootCerts::WebPki } else { RootCerts::PlatformVerifier };
++    let tls = TlsConfig::builder().provider(provider).root_certs(roots).build();
+     let config = ureq::Agent::config_builder()
+         // A proxy would be resolved instead of the image host.
+         .proxy(None)
+diff --git a/src/render/text/cosmic.rs b/src/render/text/cosmic.rs
+index 5115d87..1654d59 100644
+--- a/src/render/text/cosmic.rs
++++ b/src/render/text/cosmic.rs
+@@ -4,8 +4,8 @@ use cosmic_text::{Attrs, Buffer, CacheKeyFlags, Family, FeatureTag, FontFeatures
+ use std::collections::HashMap;
+ use std::sync::OnceLock;
+ 
+-const SANS_FONTS: &[&str] = &["Adwaita Sans", "Inter", "Cantarell", "Noto Sans", "DejaVu Sans", "Liberation Sans", "Ubuntu"];
+-const MONO_FONTS: &[&str] = &["Adwaita Mono", "Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono", "Ubuntu Mono"];
++const SANS_FONTS: &[&str] = &["Adwaita Sans", "Inter", "Cantarell", "Noto Sans", "DejaVu Sans", "Liberation Sans", "Ubuntu", "Roboto"];
++const MONO_FONTS: &[&str] = &["Adwaita Mono", "Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono", "Ubuntu Mono", "Droid Sans Mono", "Cutive Mono"];
+ const SERIF_FONTS: &[&str] = &["Noto Serif", "DejaVu Serif", "Liberation Serif"];
+ const MATH_FONTS: &[&str] = &["STIX Two Text", "STIXGeneral", "STIX Two Math", "Latin Modern Roman", "DejaVu Serif"];
+ const EMOJI_FONTS: &[&str] = &["Noto Color Emoji", "Twemoji", "JoyPixels"];
+@@ -66,6 +66,22 @@ fn emoji_family(db: &fontdb::Database, matched: Option<String>) -> Option<String
+     matched.and_then(|n| installed(db, &n)).filter(|n| color(db, n)).or_else(|| EMOJI_FONTS.iter().find_map(|n| installed(db, n)))
+ }
+ 
++/// fontdb reads no system fonts on Android. The phone's own are in `/system/fonts`; a Termux prefix keeps its
++/// packages' under `share/fonts`, and Termux Launcher keeps the ones it installs under `~/.termux/fonts`.
++#[cfg(target_os = "android")]
++fn android_fonts(db: &mut fontdb::Database) {
++    use std::path::PathBuf;
++    db.load_fonts_dir("/system/fonts");
++    if let Some(prefix) = std::env::var_os("PREFIX").filter(|p| !p.is_empty()) {
++        db.load_fonts_dir(PathBuf::from(prefix).join("share/fonts"));
++    }
++    if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
++        for dir in [".fonts", ".local/share/fonts", ".termux/fonts"] {
++            db.load_fonts_dir(PathBuf::from(&home).join(dir));
++        }
++    }
++}
++
+ static SYSTEM: OnceLock<System> = OnceLock::new();
+ static READ_FROM: OnceLock<std::time::Instant> = OnceLock::new();
+ 
+@@ -75,6 +91,8 @@ fn system() -> &'static System {
+         let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+         let asked = ["sans-serif", "monospace", "serif", "emoji"].map(fc_match);
+         let (locale, mut db) = FontSystem::new().into_locale_and_db();
++        #[cfg(target_os = "android")]
++        android_fonts(&mut db);
+         let [sans, mono, serif, emoji] = asked.map(|c| matched(c, until));
+         let (sans, mono, serif) = (generic(&db, sans, SANS_FONTS), generic(&db, mono, MONO_FONTS), generic(&db, serif, SERIF_FONTS));
+         db.set_sans_serif_family(sans.clone());
+diff --git a/src/term/kitty.rs b/src/term/kitty.rs
+index 0717379..c986d2c 100644
+--- a/src/term/kitty.rs
++++ b/src/term/kitty.rs
+@@ -154,12 +154,18 @@ pub fn shm_unlink(name: &str) {
+     }
+ }
+ 
++#[cfg(not(target_os = "android"))]
+ fn unlink(c: &CStr) {
+     // SAFETY: c is a NUL-terminated string that outlives the call.
+     unsafe { libc::shm_unlink(c.as_ptr()) };
+ }
+ 
++/// Android has no POSIX shared memory, so there is no name to remove: the memory file below is anonymous.
++#[cfg(target_os = "android")]
++fn unlink(_c: &CStr) {}
++
+ /// Opens a shared memory object as a File, which then sizes, stats, and closes it.
++#[cfg(not(target_os = "android"))]
+ fn shm_open(c: &CStr, flags: libc::c_int) -> Option<File> {
+     // SAFETY: c is a NUL-terminated string, and the mode is a plain integer that shm_open reads only with O_CREAT.
+     let fd = unsafe { libc::shm_open(c.as_ptr(), flags, 0o600) };
+@@ -167,6 +173,20 @@ fn shm_open(c: &CStr, flags: libc::c_int) -> Option<File> {
+     (fd >= 0).then(|| unsafe { File::from_raw_fd(fd) })
+ }
+ 
++/// Android has no POSIX shared memory. An anonymous memory file gives the same mapping for mddog's own pixel
++/// buffers; no other process can open it by name, so a terminal declines `t=s` and another medium is used.
++/// The raw syscall, because bionic exports `memfd_create` only from API 30.
++#[cfg(target_os = "android")]
++fn shm_open(c: &CStr, flags: libc::c_int) -> Option<File> {
++    if flags & libc::O_CREAT == 0 {
++        return None;
++    }
++    // SAFETY: c is a NUL-terminated string that outlives the call, and the flag is a plain integer.
++    let fd = unsafe { libc::syscall(libc::SYS_memfd_create, c.as_ptr(), libc::MFD_CLOEXEC) } as libc::c_int;
++    // SAFETY: shm_open returned a new fd that nothing else owns.
++    (fd >= 0).then(|| unsafe { File::from_raw_fd(fd) })
++}
++
+ pub fn temp_path(tag: &str) -> String {
+     tmp::graphics_file(tag).to_string_lossy().into_owned()
+ }

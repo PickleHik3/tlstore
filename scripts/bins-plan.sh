@@ -33,6 +33,7 @@ tuios-cpu    -                     tuios-cpu
 kitten       -                     kitten
 tuios        -                     tuios
 sigye        -                     sigye
+mddog        -                     mddog
 herdr        -                     herdr
 herdr-core   -                     herdr-core
 herdr-gui    -                     herdr-gui

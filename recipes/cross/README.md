@@ -14,6 +14,7 @@ NDK plus a sysroot assembled with `dpkg-deb -x`.
 | `build-fastfetch.sh` | patched Fastfetch with animated Kitty graphics | NDK + CMake + Ninja |
 | `build-dawn.sh` | patched dawn, the markdown writing pad | NDK + CMake |
 | `build-sigye.sh` | patched Sigye clock | rustup `<arch>-linux-android` + NDK |
+| `build-mddog.sh` | patched mddog (`mdd`), the Markdown reader that draws the page as pictures; `0001-mddog-android.patch` | rustup `<arch>-linux-android` + NDK |
 | `build-kitten.sh` | kitty's standalone `kitten` client | Go + python3 (+ NDK for x86_64) |
 | `build-tuios.sh` | tuios, the terminal window manager for agents (Go, `GOOS=android`, like kitten); `0001-tuios-android-cpu.patch` | Go + git (+ NDK for x86_64) |
 | `build-tuios-cpu.sh` | `tuios-cpu` (`tuios-cpu/tuios-cpu.c`), the `/proc/stat` reader tuios's CPU meter gets through the lane, fully static | NDK |
@@ -80,6 +81,7 @@ cd /some/scratch/dir
 /path/to/recipes/cross/build-fastfetch.sh
 /path/to/recipes/cross/build-dawn.sh
 /path/to/recipes/cross/build-sigye.sh
+/path/to/recipes/cross/build-mddog.sh
 /path/to/recipes/cross/build-kitten.sh
 /path/to/recipes/cross/build-btop.sh
 /path/to/recipes/cross/build-tl-priv.sh

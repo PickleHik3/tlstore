@@ -4,8 +4,8 @@
 #
 #   ./build-asset.sh <tool> [edition]
 #
-#   tool      btop | tl-priv | tuios-cpu | kitten | tuios | sigye | herdr | herdr-core | herdr-gui |
-#             terminal-browser | fastfetch | dawn |
+#   tool      btop | tl-priv | tuios-cpu | kitten | tuios | sigye | mddog | herdr | herdr-core |
+#             herdr-gui | terminal-browser | fastfetch | dawn |
 #             musl-loader | musl-runtime | launcher-skills | herdr-nightglass | mesa-wayland-egl
 #   edition   com.termux (default) | io.vaj.tl — only for fastfetch, dawn and musl-loader, the
 #             three whose binary carries the edition's prefix (README.md, "One build per
@@ -224,6 +224,11 @@ case "$tool" in
     sigye)
         "$SCRIPT_DIR/build-sigye.sh"
         cp "$TL_OUT/sigye" "$TL_ASSETS/$asset"
+        ;;
+    mddog)
+        # The asset is the store item's name; the command it installs is `mdd`.
+        "$SCRIPT_DIR/build-mddog.sh"
+        cp "$TL_OUT/mdd" "$TL_ASSETS/$asset"
         ;;
     herdr)
         # Built from source for bionic (the musl release dies under Android's x86_64 seccomp),
