@@ -112,6 +112,15 @@ static void usage(FILE *o)
           "  tl-gl-check: frames=<n> size=<w>x<h> renderer=<GL_RENDERER>\n", o);
 }
 
+/* Marks the whole surface opaque from its next commit (eglSwapBuffers commits). */
+static void set_opaque(struct wl_surface *surf, int w, int h)
+{
+    struct wl_region *r = wl_compositor_create_region(compositor);
+    wl_region_add(r, 0, 0, w, h);
+    wl_surface_set_opaque_region(surf, r);
+    wl_region_destroy(r);
+}
+
 int main(int argc, char **argv)
 {
     double seconds = 0;
@@ -151,6 +160,9 @@ int main(int argc, char **argv)
     int w = cfg_w ? cfg_w : 256, h = cfg_h ? cfg_h : 256;
     struct wl_egl_window *win = wl_egl_window_create(surf, w, h);
     if (!win) return fail("wl_egl_window_create failed");
+    /* The config has alpha, but every pixel is opaque: say so, as an opaque app does, or the
+     * compositor must blend the window and cannot show its buffers on a layer of their own. */
+    set_opaque(surf, w, h);
 
     EGLDisplay ed = EGL_NO_DISPLAY;
     PFNEGLGETPLATFORMDISPLAYEXTPROC getpd =
@@ -185,6 +197,7 @@ int main(int argc, char **argv)
         if (cfg_w && cfg_h && (cfg_w != w || cfg_h != h)) {
             w = cfg_w; h = cfg_h;
             wl_egl_window_resize(win, w, h, 0, 0);
+            set_opaque(surf, w, h);
         }
         draw(w, h);
         if (!eglSwapBuffers(ed, es)) break;
