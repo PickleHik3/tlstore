@@ -1,5 +1,5 @@
 #!/bin/bash
-# build-mesa-wayland-egl.sh — Termux's Mesa libEGL_mesa.so.0 and Turnip rebuilt with two patches, packed as a
+# build-mesa-wayland-egl.sh — Termux's Mesa libEGL_mesa.so.0 and Turnip rebuilt with three patches, packed as a
 # small overlay for tlstore's mesa-wayland-egl item (an archive item), on a Linux host with Docker.
 #
 # Under Termux Launcher's Wayland Display there is no DRM render node, so stock Mesa's Wayland EGL
@@ -16,6 +16,13 @@
 # dma-buf sync_file ioctls, so stock Mesa sends a frame with no fence at all. The WSI is linked
 # into each Vulkan driver, so the overlay also carries Turnip (libvulkan_freedreno.so) and an ICD
 # file naming it; Zink presents through the same WSI.
+#
+# 0003-mesa-vulkan-wsi-wayland-host-buffers.patch (0022 in packages/mesa) makes a Vulkan swapchain
+# draw into buffers the compositor lends over its private tl_buffer_pool_v1 protocol, so the
+# compositor shows each frame without copying it: the WSI asks for one buffer per image, blits
+# each frame (a BGRA one converted to RGBA) into it with the GPU, and follows the row length the
+# compositor picked. A compositor without the protocol, a refusal, or TL_NO_HOST_BUFFERS=1 in the
+# app's environment leaves the stock swapchain. GL apps on Zink present through the same WSI.
 #
 # The build is Termux's own: termux-packages at the pinned commit, the patch added to
 # packages/mesa, then `./scripts/run-docker.sh ./build-package.sh -I -a <arch> mesa` in Termux's
@@ -49,6 +56,7 @@ TERMUX_PACKAGES_COMMIT=${TERMUX_PACKAGES_COMMIT:-d85d18f456d732d26d8b87d826155c2
 SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
 PATCH="$SCRIPT_DIR/0001-mesa-egl-wayland-kopper-dri2-without-render-node.patch"
 WSI_PATCH="$SCRIPT_DIR/0002-mesa-vulkan-wsi-wayland-acquire-fence.patch"
+HOST_BUFFERS_PATCH="$SCRIPT_DIR/0003-mesa-vulkan-wsi-wayland-host-buffers.patch"
 # Where the item installs (items.tsv's install directory); the ICD file names Turnip by it.
 OVERLAY_DIR=/data/data/com.termux/files/usr/opt/tl-mesa-wayland
 LAUNCHER_SCRIPT="$SCRIPT_DIR/mesa-wayland-egl/tl-mesa-wayland"
@@ -97,6 +105,9 @@ cp "$PATCH" "$src/packages/mesa/$patch_name"
 wsi_patch_name=0021-vulkan-wsi-wayland-acquire-fence.patch
 [ ! -e "$src/packages/mesa/$wsi_patch_name" ] || { echo "error: packages/mesa already has $wsi_patch_name" >&2; exit 1; }
 cp "$WSI_PATCH" "$src/packages/mesa/$wsi_patch_name"
+hb_patch_name=0022-vulkan-wsi-wayland-host-buffers.patch
+[ ! -e "$src/packages/mesa/$hb_patch_name" ] || { echo "error: packages/mesa already has $hb_patch_name" >&2; exit 1; }
+cp "$HOST_BUFFERS_PATCH" "$src/packages/mesa/$hb_patch_name"
 
 echo "Building mesa $MESA_VERSION for $TL_TERMUX_ARCH in Termux's package-builder image..."
 (
