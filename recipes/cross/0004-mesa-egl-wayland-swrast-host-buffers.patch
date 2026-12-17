@@ -18,7 +18,6 @@ the stock ones. Also bumps the protocol XML added by 0003 to version 2 (0003
 keeps binding version 1).
 
 Applies on top of 0003-vulkan-wsi-wayland-host-buffers (which adds the XML).
-
 diff --git a/src/egl/drivers/dri2/egl_dri2.h b/src/egl/drivers/dri2/egl_dri2.h
 index 31916f8..1b07d3f 100644
 --- a/src/egl/drivers/dri2/egl_dri2.h
@@ -48,7 +47,7 @@ index 31916f8..1b07d3f 100644
  #ifdef HAVE_DRM_PLATFORM
        struct gbm_bo *bo;
 diff --git a/src/egl/drivers/dri2/platform_wayland.c b/src/egl/drivers/dri2/platform_wayland.c
-index aab5e4b..e851d54 100644
+index aab5e4b..728fbb9 100644
 --- a/src/egl/drivers/dri2/platform_wayland.c
 +++ b/src/egl/drivers/dri2/platform_wayland.c
 @@ -37,7 +37,9 @@
@@ -69,7 +68,7 @@ index aab5e4b..e851d54 100644
  #ifdef HAVE_BIND_WL_DISPLAY
  #include "wayland-drm-client-protocol.h"
  #endif
-@@ -937,6 +940,65 @@ dri2_wl_create_pixmap_surface(_EGLDisplay *disp, _EGLConfig *conf,
+@@ -937,6 +940,70 @@ dri2_wl_create_pixmap_surface(_EGLDisplay *disp, _EGLConfig *conf,
     return NULL;
  }
  
@@ -95,6 +94,10 @@ index aab5e4b..e851d54 100644
 +                   uint32_t stride, uint32_t offset, uint32_t size)
 +{
 +   struct dri2_wl_lent_answer *answer = data;
++   if (!answer) {
++      close(fd);
++      return;
++   }
 +   if (answer->fd >= 0)
 +      close(answer->fd);
 +   answer->fd = fd;
@@ -108,7 +111,8 @@ index aab5e4b..e851d54 100644
 +dri2_wl_lent_failed(void *data, struct tl_pool_buffer_v1 *buffer)
 +{
 +   struct dri2_wl_lent_answer *answer = data;
-+   answer->answered = true;
++   if (answer)
++      answer->answered = true;
 +}
 +
 +static const struct tl_pool_buffer_v1_listener dri2_wl_lent_listener = {
@@ -135,7 +139,7 @@ index aab5e4b..e851d54 100644
  /**
   * Called via eglDestroySurface(), drv->DestroySurface().
   */
-@@ -961,9 +1023,7 @@ dri2_wl_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
+@@ -961,9 +1028,7 @@ dri2_wl_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
           dri2_destroy_image(dri2_surf->color_buffers[i].dri_image);
        if (dri2_surf->color_buffers[i].linear_copy)
           dri2_destroy_image(dri2_surf->color_buffers[i].linear_copy);
@@ -146,7 +150,7 @@ index aab5e4b..e851d54 100644
     }
  
     if (dri2_surf->throttle_callback)
-@@ -1021,9 +1081,7 @@ dri2_wl_release_buffers(struct dri2_egl_surface *dri2_surf)
+@@ -1021,9 +1086,7 @@ dri2_wl_release_buffers(struct dri2_egl_surface *dri2_surf)
           dri2_destroy_image(dri2_surf->color_buffers[i].dri_image);
        if (dri2_surf->color_buffers[i].linear_copy)
           dri2_destroy_image(dri2_surf->color_buffers[i].linear_copy);
@@ -157,7 +161,7 @@ index aab5e4b..e851d54 100644
  
        dri2_surf->color_buffers[i].dri_image = NULL;
        dri2_surf->color_buffers[i].linear_copy = NULL;
-@@ -2904,6 +2962,135 @@ dri2_wl_swrast_allocate_buffer(struct dri2_egl_surface *dri2_surf, int format,
+@@ -2904,6 +2967,144 @@ dri2_wl_swrast_allocate_buffer(struct dri2_egl_surface *dri2_surf, int format,
     return EGL_TRUE;
  }
  
@@ -210,9 +214,18 @@ index aab5e4b..e851d54 100644
 +   if (!lent)
 +      return false;
 +   tl_pool_buffer_v1_add_listener(lent, &dri2_wl_lent_listener, &answer);
-+   while (!answer.answered) {
++   /* One roundtrip brings the answer from a compositor that answers at
++    * all; a few more only cover events queued ahead of it.
++    */
++   for (int i = 0; i < 8 && !answer.answered; i++) {
 +      if (roundtrip(dri2_dpy) < 0)
 +         break;
++   }
++   /* The proxy outlives this call: later events must not reach the stack. */
++   wl_proxy_set_user_data((struct wl_proxy *)lent, NULL);
++   if (!answer.answered) {
++      tl_pool_buffer_v1_destroy(lent);
++      return false;
 +   }
 +
 +   /* The compositor shows the buffer as it is only for the layout it lent,
@@ -293,7 +306,7 @@ index aab5e4b..e851d54 100644
  static int
  swrast_update_buffers(struct dri2_egl_surface *dri2_surf)
  {
-@@ -2939,7 +3126,10 @@ swrast_update_buffers(struct dri2_egl_surface *dri2_surf)
+@@ -2939,7 +3140,10 @@ swrast_update_buffers(struct dri2_egl_surface *dri2_surf)
              if (dri2_surf->back->wayland_buffer.buffer)
                 break;
  
@@ -305,7 +318,7 @@ index aab5e4b..e851d54 100644
                     dri2_surf, dri2_surf->format, dri2_surf->base.Width,
                     dri2_surf->base.Height, &dri2_surf->back->data,
                     &dri2_surf->back->data_size,
-@@ -2975,9 +3165,7 @@ swrast_update_buffers(struct dri2_egl_surface *dri2_surf)
+@@ -2975,9 +3179,7 @@ swrast_update_buffers(struct dri2_egl_surface *dri2_surf)
            dri2_surf->color_buffers[i].wayland_buffer.buffer &&
            dri2_surf->color_buffers[i].age > BUFFER_TRIM_AGE_HYSTERESIS) {
           loader_wayland_buffer_destroy(&dri2_surf->color_buffers[i].wayland_buffer);
@@ -316,7 +329,7 @@ index aab5e4b..e851d54 100644
           dri2_surf->color_buffers[i].age = 0;
        }
     }
-@@ -3043,24 +3231,38 @@ dri2_wl_swrast_get_drawable_info(struct dri_drawable *draw, int *x, int *y, int
+@@ -3043,24 +3245,38 @@ dri2_wl_swrast_get_drawable_info(struct dri_drawable *draw, int *x, int *y, int
     *h = dri2_surf->base.Height;
  }
  
@@ -360,7 +373,7 @@ index aab5e4b..e851d54 100644
        return;
     }
  
-@@ -3075,11 +3277,25 @@ dri2_wl_swrast_get_image(struct dri_drawable *read, int x, int y, int w, int h,
+@@ -3075,11 +3291,25 @@ dri2_wl_swrast_get_image(struct dri_drawable *read, int x, int y, int w, int h,
     if (h > dri2_surf->base.Height - y)
        h = dri2_surf->base.Height - y;
  
@@ -391,7 +404,7 @@ index aab5e4b..e851d54 100644
  }
  
  static void
-@@ -3094,11 +3310,17 @@ dri2_wl_swrast_put_image2(struct dri_drawable *draw, int op, int x, int y, int w
+@@ -3094,11 +3324,17 @@ dri2_wl_swrast_put_image2(struct dri_drawable *draw, int op, int x, int y, int w
     int dst_stride = dri2_wl_swrast_get_stride_for_format(dri2_surf->format,
                                                           dri2_surf->base.Width);
     int x_offset = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, x);
@@ -409,7 +422,7 @@ index aab5e4b..e851d54 100644
  
     dst += x_offset;
     dst += y * dst_stride;
-@@ -3111,11 +3333,11 @@ dri2_wl_swrast_put_image2(struct dri_drawable *draw, int op, int x, int y, int w
+@@ -3111,11 +3347,11 @@ dri2_wl_swrast_put_image2(struct dri_drawable *draw, int op, int x, int y, int w
     if (h > dri2_surf->base.Height - y)
        h = dri2_surf->base.Height - y;
  
@@ -426,15 +439,21 @@ index aab5e4b..e851d54 100644
  }
  
  static void
-@@ -3161,9 +3383,18 @@ dri2_wl_swrast_swap_buffers(_EGLDisplay *disp, _EGLSurface *draw,
+@@ -3160,10 +3396,23 @@ dri2_wl_swrast_swap_buffers(_EGLDisplay *disp, _EGLSurface *draw,
+                                                          dri2_surf->base.Width);
     char *dst = dri2_wl_swrast_get_backbuffer_data(dri2_surf);
  
-    /* partial copy, copy old content */
+-   /* partial copy, copy old content */
 -   if (copy_width < dst_stride)
 -      dri2_wl_swrast_get_image(NULL, 0, 0, dri2_surf->base.Width,
 -                                 dri2_surf->base.Height, dst, dri2_surf);
-+   if (copy_width < dst_stride) {
-+      bool dst_lent = dri2_surf->back->tl_buffer != NULL;
++   /* partial copy, copy old content. Not into a lent buffer when the swap
++    * names no damage: the driver then puts the whole frame over it, and
++    * reading the last one back out of a (probably uncached) dma-buf mapping
++    * costs more than the compositor's copy it saves.
++    */
++   bool dst_lent = dri2_surf->back->tl_buffer != NULL;
++   if (copy_width < dst_stride && !(dst_lent && n_rects == 0)) {
 +      dri2_wl_swrast_sync(dri2_surf->back,
 +                          DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE);
 +      dri2_wl_swrast_read_front(dri2_surf, 0, 0, dri2_surf->base.Width,
@@ -448,7 +467,7 @@ index aab5e4b..e851d54 100644
  
     driSwapBuffers(dri2_surf->dri_drawable, n_rects, rects);
  
-@@ -3215,6 +3446,21 @@ registry_handle_global_swrast(void *data, struct wl_registry *registry,
+@@ -3215,6 +3464,21 @@ registry_handle_global_swrast(void *data, struct wl_registry *registry,
           wl_registry_bind(registry, name, &wp_presentation_interface, 1);
        wp_presentation_add_listener(dri2_dpy->wp_presentation,
                                     &presentation_listener, dri2_dpy);
@@ -470,7 +489,7 @@ index aab5e4b..e851d54 100644
  #ifdef MESA_WL_FIXES_VERSION
     } else if (strcmp(interface, wl_fixes_interface.name) == 0) {
        dri2_dpy->wl_fixes = wl_registry_bind(registry, name, &wl_fixes_interface,
-@@ -3377,6 +3623,10 @@ dri2_teardown_wayland(struct dri2_egl_display *dri2_dpy)
+@@ -3377,6 +3641,10 @@ dri2_teardown_wayland(struct dri2_egl_display *dri2_dpy)
  #endif
     if (dri2_dpy->wl_dmabuf)
        zwp_linux_dmabuf_v1_destroy(dri2_dpy->wl_dmabuf);
