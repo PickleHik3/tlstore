@@ -17,6 +17,7 @@
 #include <GLES2/gl2.h>
 #include <poll.h>
 #include <signal.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +28,9 @@
 #include "xdg-shell-client-protocol.h"
 
 static volatile sig_atomic_t g_stop;
-static void on_signal(int s) { (void)s; g_stop = 1; }
+/* libwayland and EGL retry a poll a signal interrupts, so a wait for the compositor would not see
+ * g_stop: the alarm's default action ends the program 2 s later if the loop has not. */
+static void on_signal(int s) { (void)s; g_stop = 1; alarm(2); }
 
 static struct wl_display *dpy;
 static struct wl_compositor *compositor;
@@ -133,7 +136,7 @@ int main(int argc, char **argv)
     }
 
     struct sigaction sa; memset(&sa, 0, sizeof sa);
-    sa.sa_handler = on_signal;               /* no SA_RESTART: a signal ends a blocking poll */
+    sa.sa_handler = on_signal;
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT, &sa, NULL);
 
