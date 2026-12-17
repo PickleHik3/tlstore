@@ -47,7 +47,7 @@ index 31916f8..1b07d3f 100644
  #ifdef HAVE_DRM_PLATFORM
        struct gbm_bo *bo;
 diff --git a/src/egl/drivers/dri2/platform_wayland.c b/src/egl/drivers/dri2/platform_wayland.c
-index aab5e4b..c66afde 100644
+index aab5e4b..57cb9d4 100644
 --- a/src/egl/drivers/dri2/platform_wayland.c
 +++ b/src/egl/drivers/dri2/platform_wayland.c
 @@ -37,7 +37,12 @@
@@ -480,13 +480,13 @@ index aab5e4b..c66afde 100644
 -   if (copy_width < dst_stride)
 -      dri2_wl_swrast_get_image(NULL, 0, 0, dri2_surf->base.Width,
 -                                 dri2_surf->base.Height, dst, dri2_surf);
-+   /* partial copy, copy old content. Not into a lent buffer when the swap
-+    * names no damage: the driver then puts the whole frame over it, and
-+    * reading the last one back out of a (probably uncached) dma-buf mapping
-+    * costs more than the compositor's copy it saves.
++   /* partial copy, copy old content. Not into a lent buffer: drisw_swap_buffers
++    * ignores the damage rects and puts the whole frame over the buffer
++    * anyway, and reading the last frame back out of a (probably uncached)
++    * dma-buf mapping costs more than the compositor's copy it saves.
 +    */
 +   bool dst_lent = dri2_surf->back->tl_buffer != NULL;
-+   if (copy_width < dst_stride && !(dst_lent && n_rects == 0)) {
++   if (copy_width < dst_stride && !dst_lent) {
 +      dri2_wl_swrast_sync(dri2_surf->back,
 +                          DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE);
 +      dri2_wl_swrast_read_front(dri2_surf, 0, 0, dri2_surf->base.Width,
