@@ -1,0 +1,603 @@
+diff --git c/src/loader/meson.build i/src/loader/meson.build
+index b472887..1169ca3 100644
+--- c/src/loader/meson.build
++++ i/src/loader/meson.build
+@@ -12,7 +12,8 @@ if with_platform_wayland
+     'tearing-control-v1': mod_wl.find_protocol('tearing-control', state : 'staging', version : 1),
+     'linux-drm-syncobj-v1': mod_wl.find_protocol('linux-drm-syncobj', state : 'staging', version : 1),
+     'linux-explicit-synchronization-v1': mod_wl.find_protocol('linux-explicit-synchronization', state : 'unstable', version : 1),
+-    'color-management-v1': mod_wl.find_protocol('color-management', state : 'staging', version : 1)
++    'color-management-v1': mod_wl.find_protocol('color-management', state : 'staging', version : 1),
++    'tl-buffer-pool-v1': meson.project_source_root() / 'src/vulkan/wsi/tl-buffer-pool-v1.xml'
+   }
+   wp_files = {}
+   foreach name, xml : wp_protos
+diff --git c/src/vulkan/wsi/meson.build i/src/vulkan/wsi/meson.build
+index 0a456f1..5e58969 100644
+--- c/src/vulkan/wsi/meson.build
++++ i/src/vulkan/wsi/meson.build
+@@ -25,6 +25,7 @@ if with_platform_wayland
+   links_vulkan_wsi += libloader_wayland_helper
+   files_vulkan_wsi += wp_files['linux-drm-syncobj-v1']
+   files_vulkan_wsi += wp_files['linux-explicit-synchronization-v1']
++  files_vulkan_wsi += wp_files['tl-buffer-pool-v1']
+   files_vulkan_wsi += wp_files['color-management-v1']
+ endif
+ 
+diff --git c/src/vulkan/wsi/tl-buffer-pool-v1.xml i/src/vulkan/wsi/tl-buffer-pool-v1.xml
+new file mode 100644
+index 0000000..d42dbaf
+--- /dev/null
++++ i/src/vulkan/wsi/tl-buffer-pool-v1.xml
+@@ -0,0 +1,48 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="tl_buffer_pool_v1">
++  <copyright>
++    Termux Launcher. Private protocol between the launcher's compositor and its Mesa add-on.
++  </copyright>
++
++  <interface name="tl_buffer_pool_v1" version="1">
++    <description summary="buffers the compositor allocates for a client to draw into">
++      The compositor allocates buffers it can show directly, and lends them to the client as
++      dma-bufs. The client draws into one, wraps it in a wl_buffer through zwp_linux_dmabuf_v1
++      and attaches it as usual; the compositor recognises its own buffer and shows it without
++      copying. Everything after allocation (attach, damage, commit, fences, release) is the
++      standard protocol.
++    </description>
++
++    <request name="destroy" type="destructor"/>
++
++    <request name="allocate">
++      <description summary="ask for one buffer">
++        Asks for a width x height buffer in the given DRM fourcc, with rows of at least stride
++        bytes. The answer is one ready or failed event on the new object; ready says the
++        buffer's own row length, which the client writes to.
++      </description>
++      <arg name="id" type="new_id" interface="tl_pool_buffer_v1"/>
++      <arg name="width" type="uint"/>
++      <arg name="height" type="uint"/>
++      <arg name="format" type="uint" summary="DRM fourcc"/>
++      <arg name="stride" type="uint" summary="the fewest bytes per row the client can take"/>
++    </request>
++  </interface>
++
++  <interface name="tl_pool_buffer_v1" version="1">
++    <description summary="one lent buffer">
++      Destroying it ends the loan once the wl_buffer made from it is gone too.
++    </description>
++
++    <request name="destroy" type="destructor"/>
++
++    <event name="ready">
++      <arg name="fd" type="fd" summary="the dma-buf"/>
++      <arg name="stride" type="uint" summary="bytes per row, at least the stride asked for"/>
++      <arg name="offset" type="uint"/>
++      <arg name="size" type="uint" summary="bytes the dma-buf holds"/>
++    </event>
++
++    <event name="failed"/>
++  </interface>
++</protocol>
+diff --git c/src/vulkan/wsi/wsi_common.c i/src/vulkan/wsi/wsi_common.c
+index c6b53c7..bac0ac2 100644
+--- c/src/vulkan/wsi/wsi_common.c
++++ i/src/vulkan/wsi/wsi_common.c
+@@ -26,6 +26,7 @@
+ #include "util/u_debug.h"
+ #include "util/macros.h"
+ #include "util/os_file.h"
++#include "drm-uapi/drm_fourcc.h"
+ #include "util/os_time.h"
+ #include "util/xmlconfig.h"
+ #include "vk_device.h"
+@@ -195,6 +196,7 @@ wsi_device_init(struct wsi_device *wsi,
+    WSI_GET_CB(BeginCommandBuffer);
+    WSI_GET_CB(CmdPipelineBarrier);
+    WSI_GET_CB(CmdCopyImage);
++   WSI_GET_CB(CmdBlitImage);
+    WSI_GET_CB(CmdCopyImageToBuffer);
+    WSI_GET_CB(CmdResetQueryPool);
+    WSI_GET_CB(ResetQueryPoolEXT);
+@@ -3117,22 +3119,53 @@ wsi_create_buffer_blit_context(const struct wsi_swapchain *chain,
+       .pNext = NULL,
+       .handleTypes = handle_types,
+    };
++   /* A buffer the window system lends: the blit writes straight into what it
++    * shows, in rows of the length the lender picked.
++    */
++   int lent_fd = -1;
++   uint32_t row_pitch = info->linear_stride;
++   uint64_t linear_size = info->linear_size;
++   if (info->alloc_shm == NULL && info->import_blit_dst &&
++       (handle_types & VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT)) {
++      const uint32_t cpp = vk_format_get_blocksize(info->create.format);
++      uint32_t lent_stride = 0;
++      uint64_t lent_size = 0;
++      lent_fd = info->import_blit_dst(chain, image, info->create.extent.width * cpp,
++                                      &lent_stride, &lent_size);
++      /* Rows a whole number of texels and 64-byte aligned, as a linear image
++       * over the same memory needs.
++       */
++      if (lent_fd >= 0 &&
++          (lent_stride < info->create.extent.width * cpp || lent_stride % 64 != 0 ||
++           lent_size < (uint64_t)lent_stride * info->create.extent.height)) {
++         close(lent_fd);
++         lent_fd = -1;
++      }
++      if (lent_fd >= 0) {
++         row_pitch = lent_stride;
++         linear_size = (uint64_t)lent_stride * info->create.extent.height;
++      }
++   }
++
+    const VkBufferCreateInfo buffer_info = {
+       .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+       .pNext = &buffer_external_info,
+       .flags = create_flags,
+-      .size = info->linear_size,
++      .size = linear_size,
+       .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+       .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+    };
+    result = wsi->CreateBuffer(chain->device, &buffer_info,
+                               &chain->alloc, &image->blit.buffer);
+-   if (result != VK_SUCCESS)
++   if (result != VK_SUCCESS) {
++      if (lent_fd >= 0)
++         close(lent_fd);
+       return result;
++   }
+ 
+    VkMemoryRequirements reqs;
+    wsi->GetBufferMemoryRequirements(chain->device, image->blit.buffer, &reqs);
+-   assert(reqs.size >= info->linear_size);
++   assert(reqs.size >= linear_size);
+ 
+    struct wsi_memory_allocate_info memory_wsi_info = {
+       .sType = VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA,
+@@ -3159,9 +3192,30 @@ wsi_create_buffer_blit_context(const struct wsi_swapchain *chain,
+    if (info->alloc_shm)
+       sw_host_ptr = info->alloc_shm(image, reqs.size);
+ 
++   /* The driver takes one fd of a lent buffer, the image keeps another for
++    * the wl_buffer.
++    */
++
+    VkExportMemoryAllocateInfo memory_export_info;
+    VkImportMemoryHostPointerInfoEXT host_ptr_info;
+-   if (sw_host_ptr != NULL) {
++   VkImportMemoryFdInfoKHR lent_fd_info;
++   if (lent_fd >= 0) {
++      /* The memory is not the buffer's alone: an RGBA image may share it. */
++      buf_mem_info.pNext = &memory_wsi_info;
++      int driver_fd = os_dupfd_cloexec(lent_fd);
++      if (driver_fd < 0) {
++         close(lent_fd);
++         return VK_ERROR_OUT_OF_HOST_MEMORY;
++      }
++      image->dma_buf_fd = lent_fd;
++      image->blit.to_foreign_queue = true;
++      lent_fd_info = (VkImportMemoryFdInfoKHR) {
++         .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
++         .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
++         .fd = driver_fd,
++      };
++      __vk_append_struct(&buf_mem_info, &lent_fd_info);
++   } else if (sw_host_ptr != NULL) {
+       image->blit.to_foreign_queue = true;
+       host_ptr_info = (VkImportMemoryHostPointerInfoEXT) {
+          .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT,
+@@ -3188,6 +3242,54 @@ wsi_create_buffer_blit_context(const struct wsi_swapchain *chain,
+    if (result != VK_SUCCESS)
+       return result;
+ 
++   /* Lent buffers are RGBA: a BGRA swapchain blits into an RGBA view of the
++    * same memory, the GPU swapping the channels on the way.
++    */
++   VkFormat lent_rgba = lent_fd < 0 ? VK_FORMAT_UNDEFINED :
++                        info->create.format == VK_FORMAT_B8G8R8A8_UNORM ? VK_FORMAT_R8G8B8A8_UNORM :
++                        info->create.format == VK_FORMAT_B8G8R8A8_SRGB ? VK_FORMAT_R8G8B8A8_SRGB :
++                        VK_FORMAT_UNDEFINED;
++   if (lent_rgba != VK_FORMAT_UNDEFINED) {
++      const VkSubresourceLayout plane = {
++         .offset = 0,
++         .size = 0,
++         .rowPitch = row_pitch,
++      };
++      const VkImageDrmFormatModifierExplicitCreateInfoEXT explicit_mod = {
++         .sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT,
++         .drmFormatModifier = DRM_FORMAT_MOD_LINEAR,
++         .drmFormatModifierPlaneCount = 1,
++         .pPlaneLayouts = &plane,
++      };
++      const VkExternalMemoryImageCreateInfo ext_image = {
++         .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
++         .pNext = &explicit_mod,
++         .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
++      };
++      const VkImageCreateInfo rgba_info = {
++         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
++         .pNext = &ext_image,
++         .imageType = VK_IMAGE_TYPE_2D,
++         .format = lent_rgba,
++         .extent = info->create.extent,
++         .mipLevels = 1,
++         .arrayLayers = 1,
++         .samples = VK_SAMPLE_COUNT_1_BIT,
++         .tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
++         .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT,
++         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
++         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
++      };
++      result = wsi->CreateImage(chain->device, &rgba_info, &chain->alloc,
++                                &image->blit.image);
++      if (result != VK_SUCCESS)
++         return result;
++      result = wsi->BindImageMemory(chain->device, image->blit.image,
++                                    image->blit.memory, 0);
++      if (result != VK_SUCCESS)
++         return result;
++   }
++
+    wsi->GetImageMemoryRequirements(chain->device, image->image, &reqs);
+ 
+    const VkMemoryDedicatedAllocateInfo memory_dedicated_info = {
+@@ -3210,8 +3312,8 @@ wsi_create_buffer_blit_context(const struct wsi_swapchain *chain,
+       return result;
+ 
+    image->num_planes = 1;
+-   image->sizes[0] = info->linear_size;
+-   image->row_pitches[0] = info->linear_stride;
++   image->sizes[0] = linear_size;
++   image->row_pitches[0] = row_pitch;
+    image->offsets[0] = 0;
+ 
+    return VK_SUCCESS;
+@@ -3269,7 +3371,7 @@ wsi_cmd_blit_image_to_buffer(VkCommandBuffer cmd_buffer,
+ 
+    struct VkBufferImageCopy buffer_image_copy = {
+       .bufferOffset = 0,
+-      .bufferRowLength = info->linear_stride /
++      .bufferRowLength = image->row_pitches[0] /
+                          vk_format_get_blocksize(info->create.format),
+       .bufferImageHeight = 0,
+       .imageSubresource = {
+@@ -3281,11 +3383,48 @@ wsi_cmd_blit_image_to_buffer(VkCommandBuffer cmd_buffer,
+       .imageOffset = { .x = 0, .y = 0, .z = 0 },
+       .imageExtent = info->create.extent,
+    };
+-   wsi->CmdCopyImageToBuffer(cmd_buffer,
+-                             image->image,
+-                             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+-                             image->blit.buffer,
+-                             1, &buffer_image_copy);
++   if (image->blit.image != VK_NULL_HANDLE) {
++      /* A lent RGBA buffer under a BGRA swapchain: the blit swaps channels. */
++      VkImageMemoryBarrier dst_barrier = img_mem_barrier;
++      dst_barrier.srcAccessMask = 0;
++      dst_barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++      dst_barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
++      dst_barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
++      dst_barrier.image = image->blit.image;
++      wsi->CmdPipelineBarrier(cmd_buffer,
++                              VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
++                              VK_PIPELINE_STAGE_TRANSFER_BIT,
++                              0, 0, NULL, 0, NULL, 1, &dst_barrier);
++      const VkImageBlit region = {
++         .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
++         .srcOffsets = { { 0, 0, 0 }, { (int32_t)info->create.extent.width,
++                                        (int32_t)info->create.extent.height, 1 } },
++         .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
++         .dstOffsets = { { 0, 0, 0 }, { (int32_t)info->create.extent.width,
++                                        (int32_t)info->create.extent.height, 1 } },
++      };
++      wsi->CmdBlitImage(cmd_buffer,
++                        image->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                        image->blit.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++                        1, &region, VK_FILTER_NEAREST);
++      dst_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++      dst_barrier.dstAccessMask = 0;
++      dst_barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
++      dst_barrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
++      dst_barrier.srcQueueFamilyIndex = image->blit.to_foreign_queue ? qfi : VK_QUEUE_FAMILY_IGNORED;
++      dst_barrier.dstQueueFamilyIndex = image->blit.to_foreign_queue ? VK_QUEUE_FAMILY_FOREIGN_EXT
++                                                                     : VK_QUEUE_FAMILY_IGNORED;
++      wsi->CmdPipelineBarrier(cmd_buffer,
++                              VK_PIPELINE_STAGE_TRANSFER_BIT,
++                              VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
++                              0, 0, NULL, 0, NULL, 1, &dst_barrier);
++   } else {
++      wsi->CmdCopyImageToBuffer(cmd_buffer,
++                                image->image,
++                                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                                image->blit.buffer,
++                                1, &buffer_image_copy);
++   }
+ 
+    img_mem_barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    img_mem_barrier.dstAccessMask = 0;
+diff --git c/src/vulkan/wsi/wsi_common.h i/src/vulkan/wsi/wsi_common.h
+index 4283bd7..e02b459 100644
+--- c/src/vulkan/wsi/wsi_common.h
++++ i/src/vulkan/wsi/wsi_common.h
+@@ -217,6 +217,7 @@ struct wsi_device {
+    WSI_CB(BeginCommandBuffer);
+    WSI_CB(CmdPipelineBarrier);
+    WSI_CB(CmdCopyImage);
++   WSI_CB(CmdBlitImage);
+    WSI_CB(CmdCopyImageToBuffer);
+    WSI_CB(CmdResetQueryPool);
+    WSI_CB(ResetQueryPoolEXT);
+diff --git c/src/vulkan/wsi/wsi_common_drm.c i/src/vulkan/wsi/wsi_common_drm.c
+index 4f00349..541df15 100644
+--- c/src/vulkan/wsi/wsi_common_drm.c
++++ i/src/vulkan/wsi/wsi_common_drm.c
+@@ -901,11 +901,14 @@ wsi_create_prime_image_mem(const struct wsi_swapchain *chain,
+    if (result != VK_SUCCESS)
+       return result;
+ 
+-   result = wsi_init_image_dmabuf_fd(chain, image, true);
+-   if (result != VK_SUCCESS)
+-      return result;
++   /* A lent buffer's fd is the image's already. */
++   if (image->dma_buf_fd < 0) {
++      result = wsi_init_image_dmabuf_fd(chain, image, true);
++      if (result != VK_SUCCESS)
++         return result;
++   }
+ 
+-   image->drm_modifier = info->prime_use_linear_modifier ?
++   image->drm_modifier = info->import_blit_dst || info->prime_use_linear_modifier ?
+                          DRM_FORMAT_MOD_LINEAR : DRM_FORMAT_MOD_INVALID;
+ 
+    return VK_SUCCESS;
+@@ -934,6 +937,7 @@ wsi_configure_prime_image(UNUSED const struct wsi_swapchain *chain,
+                               WSI_PRIME_LINEAR_STRIDE_ALIGN, 4096,
+                               info);
+    info->prime_use_linear_modifier = use_modifier;
++   info->import_blit_dst = params->import_blit_dst;
+ 
+    info->create_mem = wsi_create_prime_image_mem;
+    info->select_blit_dst_memory_type = select_buffer_memory_type;
+@@ -949,6 +953,9 @@ wsi_drm_image_needs_buffer_blit(const struct wsi_device *wsi,
+    if (WSI_DEBUG & WSI_DEBUG_BUFFER)
+       return true;
+ 
++   if (params->import_blit_dst)
++      return true;
++
+    if (!params->same_gpu)
+       return true;
+ 
+diff --git c/src/vulkan/wsi/wsi_common_private.h i/src/vulkan/wsi/wsi_common_private.h
+index 0838b2c..039dc20 100644
+--- c/src/vulkan/wsi/wsi_common_private.h
++++ i/src/vulkan/wsi/wsi_common_private.h
+@@ -61,9 +61,24 @@ struct wsi_cpu_image_params {
+    uint8_t *(*alloc_shm)(struct wsi_image *image, unsigned size);
+ };
+ 
++/* Asks the window system for a buffer it owns, for the blit to write into:
++ * a dma-buf fd (the caller owns it) with rows of at least `min_stride` bytes,
++ * or -1 when the window system has none to lend. The buffer's own row length
++ * and size come back in *stride and *size.
++ */
++typedef int (*wsi_import_blit_dst_cb)(const struct wsi_swapchain *chain,
++                                      struct wsi_image *image,
++                                      uint32_t min_stride,
++                                      uint32_t *stride, uint64_t *size);
++
+ struct wsi_drm_image_params {
+    struct wsi_base_image_params base;
+ 
++   /* Set when the window system lends the buffers: the swapchain blits into
++    * them (see wsi_image_info.import_blit_dst).
++    */
++   wsi_import_blit_dst_cb import_blit_dst;
++
+    bool same_gpu;
+    /* See wsi_image_info.explicit_sync. */
+    bool explicit_sync;
+@@ -132,6 +147,11 @@ struct wsi_image_info {
+    wsi_memory_type_select_cb select_image_memory_type;
+    wsi_memory_type_select_cb select_blit_dst_memory_type;
+ 
++   /* The blit writes into a buffer the window system lends when this is set
++    * and it lends one; else into memory the driver allocates and exports.
++    */
++   wsi_import_blit_dst_cb import_blit_dst;
++
+    uint8_t *(*alloc_shm)(struct wsi_image *image, unsigned size);
+ 
+    VkResult (*create_mem)(const struct wsi_swapchain *chain,
+diff --git c/src/vulkan/wsi/wsi_common_wayland.c i/src/vulkan/wsi/wsi_common_wayland.c
+index 3ca0240..879c38a 100644
+--- c/src/vulkan/wsi/wsi_common_wayland.c
++++ i/src/vulkan/wsi/wsi_common_wayland.c
+@@ -48,6 +48,7 @@
+ #include "presentation-time-client-protocol.h"
+ #include "linux-drm-syncobj-v1-client-protocol.h"
+ #include "linux-explicit-synchronization-unstable-v1-client-protocol.h"
++#include "tl-buffer-pool-v1-client-protocol.h"
+ #include "tearing-control-v1-client-protocol.h"
+ #include "color-management-v1-client-protocol.h"
+ 
+@@ -60,6 +61,9 @@
+ #include <util/u_dynarray.h>
+ #include <util/anon_file.h>
+ #include <util/os_time.h>
++#include <util/log.h>
++#include <util/u_debug.h>
++#include <inttypes.h>
+ 
+ #include <loader/loader_wayland_helper.h>
+ 
+@@ -115,6 +119,8 @@ struct wsi_wl_display {
+    struct wp_linux_drm_syncobj_manager_v1 *wl_syncobj;
+    /* Takes a sync_file per commit as the buffer's acquire fence. */
+    struct zwp_linux_explicit_synchronization_v1 *wl_explicit_sync;
++   /* Lends buffers the compositor shows without a copy (Termux Launcher). */
++   struct tl_buffer_pool_v1 *tl_pool;
+ 
+    struct wp_color_manager_v1 *color_manager;
+ 
+@@ -170,6 +176,11 @@ struct wsi_wl_image {
+    unsigned shm_size;
+ 
+    struct wp_linux_drm_syncobj_timeline_v1 *wl_syncobj_timeline[WSI_ES_COUNT];
++   /* The compositor's loan of this image's buffer, when it lent one, and the
++    * RGBA fourcc it was lent in (the wl_buffer's format).
++    */
++   struct tl_pool_buffer_v1 *tl_pool_buffer;
++   uint32_t tl_pool_format;
+ };
+ 
+ enum wsi_wl_buffer_type {
+@@ -1544,6 +1555,10 @@ registry_handle_global(void *data, struct wl_registry *registry,
+       } else if (strcmp(interface, zwp_linux_explicit_synchronization_v1_interface.name) == 0) {
+          display->wl_explicit_sync =
+             wl_registry_bind(registry, name, &zwp_linux_explicit_synchronization_v1_interface, 1);
++      } else if (strcmp(interface, tl_buffer_pool_v1_interface.name) == 0 &&
++                 !debug_get_bool_option("TL_NO_HOST_BUFFERS", false)) {
++         display->tl_pool =
++            wl_registry_bind(registry, name, &tl_buffer_pool_v1_interface, 1);
+ #ifdef MESA_WL_FIXES_VERSION
+       } else if (strcmp(interface, wl_fixes_interface.name) == 0) {
+          display->wl_fixes =
+@@ -1674,6 +1689,8 @@ wsi_wl_display_finish(struct wsi_wl_display *display)
+       wp_linux_drm_syncobj_manager_v1_destroy(display->wl_syncobj);
+    if (display->wl_explicit_sync)
+       zwp_linux_explicit_synchronization_v1_destroy(display->wl_explicit_sync);
++   if (display->tl_pool)
++      tl_buffer_pool_v1_destroy(display->tl_pool);
+    if (display->wl_dmabuf)
+       zwp_linux_dmabuf_v1_destroy(display->wl_dmabuf);
+    if (display->wp_presentation_notwrapped)
+@@ -3686,6 +3703,98 @@ static const struct wl_buffer_listener buffer_listener = {
+    buffer_handle_release,
+ };
+ 
++struct wsi_wl_lent_buffer {
++   bool answered;
++   int fd;
++   uint32_t stride;
++   uint32_t offset;
++   uint32_t size;
++};
++
++static void
++lent_buffer_ready(void *data, struct tl_pool_buffer_v1 *buffer, int32_t fd,
++                  uint32_t stride, uint32_t offset, uint32_t size)
++{
++   struct wsi_wl_lent_buffer *lent = data;
++   if (lent->fd >= 0)
++      close(lent->fd);
++   lent->fd = fd;
++   lent->stride = stride;
++   lent->offset = offset;
++   lent->size = size;
++   lent->answered = true;
++}
++
++static void
++lent_buffer_failed(void *data, struct tl_pool_buffer_v1 *buffer)
++{
++   struct wsi_wl_lent_buffer *lent = data;
++   lent->answered = true;
++}
++
++static const struct tl_pool_buffer_v1_listener lent_buffer_listener = {
++   lent_buffer_ready,
++   lent_buffer_failed,
++};
++
++/* wsi_import_blit_dst_cb: one buffer from the compositor's pool, or -1. */
++static int
++wsi_wl_import_host_buffer(const struct wsi_swapchain *wsi_chain,
++                          struct wsi_image *imagew, uint32_t min_stride,
++                          uint32_t *stride, uint64_t *size)
++{
++   struct wsi_wl_swapchain *chain = (struct wsi_wl_swapchain *)wsi_chain;
++   struct wsi_wl_image *image = (struct wsi_wl_image *)imagew;
++   struct wsi_wl_display *display = chain->wsi_wl_surface->display;
++   if (!display->tl_pool)
++      return -1;
++
++   /* The compositor lends RGBA only; a BGRA swapchain converts in its blit. */
++   uint32_t format;
++   switch (chain->drm_format) {
++   case DRM_FORMAT_XRGB8888:
++   case DRM_FORMAT_XBGR8888:
++      format = DRM_FORMAT_XBGR8888;
++      break;
++   case DRM_FORMAT_ARGB8888:
++   case DRM_FORMAT_ABGR8888:
++      format = DRM_FORMAT_ABGR8888;
++      break;
++   default:
++      return -1;
++   }
++   if (chain->base.image_info.create.format != VK_FORMAT_B8G8R8A8_UNORM &&
++       chain->base.image_info.create.format != VK_FORMAT_B8G8R8A8_SRGB &&
++       chain->base.image_info.create.format != VK_FORMAT_R8G8B8A8_UNORM &&
++       chain->base.image_info.create.format != VK_FORMAT_R8G8B8A8_SRGB)
++      return -1;
++
++   struct wsi_wl_lent_buffer lent = { .fd = -1 };
++   struct tl_pool_buffer_v1 *buffer =
++      tl_buffer_pool_v1_allocate(display->tl_pool, chain->extent.width,
++                                 chain->extent.height, format, min_stride);
++   if (!buffer)
++      return -1;
++   tl_pool_buffer_v1_add_listener(buffer, &lent_buffer_listener, &lent);
++   while (!lent.answered) {
++      if (wl_display_roundtrip_queue(display->wl_display, display->queue) < 0)
++         break;
++   }
++   if (lent.fd < 0 || lent.stride < min_stride || lent.offset != 0) {
++      if (lent.fd >= 0)
++         close(lent.fd);
++      tl_pool_buffer_v1_destroy(buffer);
++      mesa_logw("wsi_wl: the compositor lent no %ux%u buffer (rows %u of at least %u bytes)",
++                chain->extent.width, chain->extent.height, lent.stride, min_stride);
++      return -1;
++   }
++   *stride = lent.stride;
++   *size = lent.size;
++   image->tl_pool_buffer = buffer;
++   image->tl_pool_format = format;
++   return lent.fd;
++}
++
+ static uint8_t *
+ wsi_wl_alloc_image_shm(struct wsi_image *imagew, unsigned size)
+ {
+@@ -3780,7 +3889,8 @@ wsi_wl_image_init(struct wsi_wl_swapchain *chain,
+          zwp_linux_buffer_params_v1_create_immed(params,
+                                                  chain->extent.width,
+                                                  chain->extent.height,
+-                                                 chain->drm_format,
++                                                 image->tl_pool_buffer ? image->tl_pool_format
++                                                                       : chain->drm_format,
+                                                  0);
+       zwp_linux_buffer_params_v1_destroy(params);
+       loader_wayland_wrap_buffer(&image->wayland_buffer, buffer);
+@@ -3829,6 +3939,10 @@ wsi_wl_swapchain_images_free(struct wsi_wl_swapchain *chain)
+          if (chain->images[i].wl_syncobj_timeline[j])
+             wp_linux_drm_syncobj_timeline_v1_destroy(chain->images[i].wl_syncobj_timeline[j]);
+       }
++      if (chain->images[i].tl_pool_buffer) {
++         tl_pool_buffer_v1_destroy(chain->images[i].tl_pool_buffer);
++         chain->images[i].tl_pool_buffer = NULL;
++      }
+       if (chain->images[i].wayland_buffer.buffer) {
+          loader_wayland_buffer_destroy(&chain->images[i].wayland_buffer);
+          wsi_destroy_image(&chain->base, &chain->images[i].base);
+@@ -4056,6 +4170,7 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+          .same_gpu = wsi_wl_surface->display->same_gpu,
+          .explicit_sync = wsi_wl_use_explicit_sync(wsi_wl_surface->display, wsi_device),
+          .acquire_sync_file = wsi_wl_use_acquire_sync_file(wsi_wl_surface->display, wsi_device),
++         .import_blit_dst = wsi_wl_surface->display->tl_pool ? wsi_wl_import_host_buffer : NULL,
+       };
+       /* Use explicit DRM format modifiers when both the server and the driver
+        * support them.
