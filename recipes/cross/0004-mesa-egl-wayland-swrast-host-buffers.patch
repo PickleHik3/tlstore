@@ -1,0 +1,533 @@
+egl/wayland: draw the swrast path's frames into buffers the compositor lends
+
+Mesa's Wayland EGL on the software-presenting path (a virgl or llvmpipe
+renderer: GALLIUM_DRIVER=virpipe with LIBGL_DRI3_DISABLE=1 and
+LIBGL_KOPPER_DISABLE=1) renders in the driver, then copies each frame into a
+wl_shm buffer (dri2_wl_swrast_put_image2) which the compositor copies once more
+to show. With the private tl_buffer_pool_v1 protocol (version 2, allocate_cpu)
+the compositor lends a CPU-writable dma-buf instead: this path asks for one per
+back buffer, maps it, writes each frame's rows into it between
+DMA_BUF_IOCTL_SYNC start/end calls, and wraps it in a wl_buffer through
+zwp_linux_dmabuf_v1 with the lent stride, so the compositor shows it as it is.
+
+Lent buffers are XBGR8888/ABGR8888 (bytes R,G,B,A); the ARGB8888/XRGB8888
+visuals the driver writes as B,G,R,A are swizzled during the existing copy.
+Anything else (other visuals, a refusal, an old compositor, no dma-buf global,
+TL_NO_HOST_BUFFERS=1) keeps the wl_shm buffers. Resizes, release and ageing are
+the stock ones. Also bumps the protocol XML added by 0003 to version 2 (0003
+keeps binding version 1).
+
+Applies on top of 0003-vulkan-wsi-wayland-host-buffers (which adds the XML).
+
+diff --git a/src/egl/drivers/dri2/egl_dri2.h b/src/egl/drivers/dri2/egl_dri2.h
+index 31916f8..1b07d3f 100644
+--- a/src/egl/drivers/dri2/egl_dri2.h
++++ b/src/egl/drivers/dri2/egl_dri2.h
+@@ -275,6 +275,12 @@ struct dri2_egl_display {
+    struct wl_event_queue *wl_queue;
+    struct wl_fixes *wl_fixes;
+    struct zwp_linux_dmabuf_v1 *wl_dmabuf;
++   /* Termux Launcher: the swrast path's lent buffers (see platform_wayland.c).
++    * Own fields, so the dma-buf global does not turn on the GPU paths' use of
++    * wl_dmabuf.
++    */
++   struct tl_buffer_pool_v1 *tl_pool;
++   struct zwp_linux_dmabuf_v1 *tl_dmabuf;
+    struct wp_presentation *wp_presentation;
+    struct dri2_wl_formats formats;
+    struct zwp_linux_dmabuf_feedback_v1 *wl_dmabuf_feedback;
+@@ -346,6 +352,10 @@ struct dri2_egl_surface {
+       /* for swrast */
+       void *data;
+       int data_size;
++      /* the compositor's loan, when data is a lent dma-buf (else NULL/-1/0) */
++      struct tl_pool_buffer_v1 *tl_buffer;
++      int tl_fd;
++      int tl_stride;
+ #endif
+ #ifdef HAVE_DRM_PLATFORM
+       struct gbm_bo *bo;
+diff --git a/src/egl/drivers/dri2/platform_wayland.c b/src/egl/drivers/dri2/platform_wayland.c
+index aab5e4b..e851d54 100644
+--- a/src/egl/drivers/dri2/platform_wayland.c
++++ b/src/egl/drivers/dri2/platform_wayland.c
+@@ -37,7 +37,9 @@
+ #include <unistd.h>
+ #include "util/libdrm.h"
+ #include "drm-uapi/drm_fourcc.h"
++#include <sys/ioctl.h>
+ #include <sys/mman.h>
++#include <linux/dma-buf.h>
+ #include <vulkan/vulkan_core.h>
+ #include <vulkan/vulkan_wayland.h>
+ 
+@@ -58,6 +60,7 @@
+ #include <loader_wayland_helper.h>
+ 
+ #include "linux-dmabuf-v1-client-protocol.h"
++#include "tl-buffer-pool-v1-client-protocol.h"
+ #ifdef HAVE_BIND_WL_DISPLAY
+ #include "wayland-drm-client-protocol.h"
+ #endif
+@@ -937,6 +940,65 @@ dri2_wl_create_pixmap_surface(_EGLDisplay *disp, _EGLConfig *conf,
+    return NULL;
+ }
+ 
++/* Termux Launcher: on this swrast path the compositor can lend the frame
++ * buffers (tl_buffer_pool_v1 allocate_cpu), so each frame the software
++ * renderer finishes is written once into memory the compositor shows as it
++ * is, where a wl_shm buffer costs the compositor a copy of every frame. A
++ * lent buffer is a dma-buf, mapped here; its bytes are R,G,B,A in memory
++ * (DRM XBGR8888/ABGR8888), so a surface of the BGRA-ordered ARGB8888/XRGB8888
++ * visuals swaps red and blue as it copies. A buffer the compositor refuses,
++ * an old compositor, or TL_NO_HOST_BUFFERS=1 leaves the wl_shm buffers below.
++ */
++struct dri2_wl_lent_answer {
++   bool answered;
++   int fd;
++   uint32_t stride;
++   uint32_t offset;
++   uint32_t size;
++};
++
++static void
++dri2_wl_lent_ready(void *data, struct tl_pool_buffer_v1 *buffer, int32_t fd,
++                   uint32_t stride, uint32_t offset, uint32_t size)
++{
++   struct dri2_wl_lent_answer *answer = data;
++   if (answer->fd >= 0)
++      close(answer->fd);
++   answer->fd = fd;
++   answer->stride = stride;
++   answer->offset = offset;
++   answer->size = size;
++   answer->answered = true;
++}
++
++static void
++dri2_wl_lent_failed(void *data, struct tl_pool_buffer_v1 *buffer)
++{
++   struct dri2_wl_lent_answer *answer = data;
++   answer->answered = true;
++}
++
++static const struct tl_pool_buffer_v1_listener dri2_wl_lent_listener = {
++   .ready = dri2_wl_lent_ready,
++   .failed = dri2_wl_lent_failed,
++};
++
++/* Unmaps a buffer's pixels and, for a lent one, ends the loan. */
++static void
++dri2_wl_swrast_free_data(struct dri2_egl_buffer *buf)
++{
++   if (buf->data)
++      munmap(buf->data, buf->data_size);
++   buf->data = NULL;
++   if (buf->tl_buffer) {
++      tl_pool_buffer_v1_destroy(buf->tl_buffer);
++      close(buf->tl_fd);
++   }
++   buf->tl_buffer = NULL;
++   buf->tl_fd = -1;
++   buf->tl_stride = 0;
++}
++
+ /**
+  * Called via eglDestroySurface(), drv->DestroySurface().
+  */
+@@ -961,9 +1023,7 @@ dri2_wl_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
+          dri2_destroy_image(dri2_surf->color_buffers[i].dri_image);
+       if (dri2_surf->color_buffers[i].linear_copy)
+          dri2_destroy_image(dri2_surf->color_buffers[i].linear_copy);
+-      if (dri2_surf->color_buffers[i].data)
+-         munmap(dri2_surf->color_buffers[i].data,
+-                dri2_surf->color_buffers[i].data_size);
++      dri2_wl_swrast_free_data(&dri2_surf->color_buffers[i]);
+    }
+ 
+    if (dri2_surf->throttle_callback)
+@@ -1021,9 +1081,7 @@ dri2_wl_release_buffers(struct dri2_egl_surface *dri2_surf)
+          dri2_destroy_image(dri2_surf->color_buffers[i].dri_image);
+       if (dri2_surf->color_buffers[i].linear_copy)
+          dri2_destroy_image(dri2_surf->color_buffers[i].linear_copy);
+-      if (dri2_surf->color_buffers[i].data)
+-         munmap(dri2_surf->color_buffers[i].data,
+-                dri2_surf->color_buffers[i].data_size);
++      dri2_wl_swrast_free_data(&dri2_surf->color_buffers[i]);
+ 
+       dri2_surf->color_buffers[i].dri_image = NULL;
+       dri2_surf->color_buffers[i].linear_copy = NULL;
+@@ -2904,6 +2962,135 @@ dri2_wl_swrast_allocate_buffer(struct dri2_egl_surface *dri2_surf, int format,
+    return EGL_TRUE;
+ }
+ 
++/* The DRM fourcc a lent buffer for this surface has, or 0 when none can be:
++ * the 8888 visuals only. *swap says the driver's BGRA bytes need red and blue
++ * exchanged to be the lent R,G,B,A bytes.
++ */
++static uint32_t
++dri2_wl_swrast_lent_format(const struct dri2_egl_surface *dri2_surf, bool *swap)
++{
++   int idx = dri2_wl_visual_idx_from_shm_format(dri2_surf->format);
++   if (idx < 0)
++      return 0;
++
++   *swap = true;
++   switch (dri2_wl_visuals[idx].wl_drm_format) {
++   case DRM_FORMAT_ARGB8888:
++      return DRM_FORMAT_ABGR8888;
++   case DRM_FORMAT_XRGB8888:
++      return DRM_FORMAT_XBGR8888;
++   case DRM_FORMAT_ABGR8888:
++   case DRM_FORMAT_XBGR8888:
++      *swap = false;
++      return dri2_wl_visuals[idx].wl_drm_format;
++   default:
++      return 0;
++   }
++}
++
++/* Asks the compositor for a CPU-written buffer, maps it and wraps it in a
++ * wl_buffer; false (nothing kept) on any refusal or failure, so the caller
++ * falls back to wl_shm.
++ */
++static bool
++dri2_wl_swrast_allocate_lent_buffer(struct dri2_egl_surface *dri2_surf, int w,
++                                    int h, struct dri2_egl_buffer *buf)
++{
++   struct dri2_egl_display *dri2_dpy =
++      dri2_egl_display(dri2_surf->base.Resource.Display);
++   bool swap;
++   uint32_t fourcc = dri2_wl_swrast_lent_format(dri2_surf, &swap);
++
++   if (!dri2_dpy->tl_pool || !dri2_dpy->tl_dmabuf || fourcc == 0 || w <= 0 ||
++       h <= 0)
++      return false;
++
++   struct dri2_wl_lent_answer answer = { .fd = -1 };
++   struct tl_pool_buffer_v1 *lent = tl_buffer_pool_v1_allocate_cpu(
++      dri2_dpy->tl_pool, w, h, fourcc, w * 4);
++   if (!lent)
++      return false;
++   tl_pool_buffer_v1_add_listener(lent, &dri2_wl_lent_listener, &answer);
++   while (!answer.answered) {
++      if (roundtrip(dri2_dpy) < 0)
++         break;
++   }
++
++   /* The compositor shows the buffer as it is only for the layout it lent,
++    * which the wl_buffer below declares exactly.
++    */
++   if (answer.fd < 0 || answer.stride < (uint32_t)w * 4 ||
++       answer.stride % 4 != 0 || answer.offset != 0 ||
++       answer.size < (uint64_t)answer.stride * h || answer.size > INT_MAX) {
++      if (answer.fd >= 0)
++         close(answer.fd);
++      tl_pool_buffer_v1_destroy(lent);
++      return false;
++   }
++
++   void *map = mmap(NULL, answer.size, PROT_READ | PROT_WRITE, MAP_SHARED,
++                    answer.fd, 0);
++   if (map == MAP_FAILED) {
++      close(answer.fd);
++      tl_pool_buffer_v1_destroy(lent);
++      return false;
++   }
++
++   /* The params object takes the queue, and the wl_buffer inherits it. */
++   struct zwp_linux_buffer_params_v1 *params =
++      zwp_linux_dmabuf_v1_create_params(dri2_dpy->tl_dmabuf);
++   wl_proxy_set_queue((struct wl_proxy *)params, dri2_surf->wl_queue);
++   zwp_linux_buffer_params_v1_add(params, answer.fd, 0, 0, answer.stride, 0, 0);
++   buf->wayland_buffer.buffer =
++      zwp_linux_buffer_params_v1_create_immed(params, w, h, fourcc, 0);
++   zwp_linux_buffer_params_v1_destroy(params);
++
++   buf->data = map;
++   buf->data_size = answer.size;
++   buf->tl_buffer = lent;
++   buf->tl_fd = answer.fd;
++   buf->tl_stride = answer.stride;
++   return true;
++}
++
++/* Brackets the CPU's use of a lent buffer for the kernel's caches. A kernel
++ * without the ioctl does without.
++ */
++static void
++dri2_wl_swrast_sync(const struct dri2_egl_buffer *buf, uint64_t flags)
++{
++   if (!buf->tl_buffer)
++      return;
++
++   struct dma_buf_sync sync = { .flags = flags };
++   while (ioctl(buf->tl_fd, DMA_BUF_IOCTL_SYNC, &sync) < 0 && errno == EINTR)
++      ;
++}
++
++/* Copies rows between a driver-order (BGRA) buffer and a lent R,G,B,A one,
++ * exchanging red and blue when swap is set (pixels of whole 32-bit words).
++ */
++static void
++dri2_wl_swrast_copy_rows(char *dst, int dst_stride, const char *src,
++                         int src_stride, int bytes, int rows, bool swap)
++{
++   for (; rows > 0; rows--) {
++      if (!swap) {
++         memcpy(dst, src, bytes);
++      } else {
++         for (int i = 0; i + 4 <= bytes; i += 4) {
++            uint32_t px;
++            memcpy(&px, src + i, 4);
++            px = (px & 0xff00ff00u) | ((px & 0xffu) << 16) |
++                 ((px >> 16) & 0xffu);
++            memcpy(dst + i, &px, 4);
++         }
++      }
++      src += src_stride;
++      dst += dst_stride;
++   }
++}
++
+ static int
+ swrast_update_buffers(struct dri2_egl_surface *dri2_surf)
+ {
+@@ -2939,7 +3126,10 @@ swrast_update_buffers(struct dri2_egl_surface *dri2_surf)
+             if (dri2_surf->back->wayland_buffer.buffer)
+                break;
+ 
+-            if (!dri2_wl_swrast_allocate_buffer(
++            if (!dri2_wl_swrast_allocate_lent_buffer(
++                   dri2_surf, dri2_surf->base.Width, dri2_surf->base.Height,
++                   dri2_surf->back) &&
++                !dri2_wl_swrast_allocate_buffer(
+                    dri2_surf, dri2_surf->format, dri2_surf->base.Width,
+                    dri2_surf->base.Height, &dri2_surf->back->data,
+                    &dri2_surf->back->data_size,
+@@ -2975,9 +3165,7 @@ swrast_update_buffers(struct dri2_egl_surface *dri2_surf)
+           dri2_surf->color_buffers[i].wayland_buffer.buffer &&
+           dri2_surf->color_buffers[i].age > BUFFER_TRIM_AGE_HYSTERESIS) {
+          loader_wayland_buffer_destroy(&dri2_surf->color_buffers[i].wayland_buffer);
+-         munmap(dri2_surf->color_buffers[i].data,
+-                dri2_surf->color_buffers[i].data_size);
+-         dri2_surf->color_buffers[i].data = NULL;
++         dri2_wl_swrast_free_data(&dri2_surf->color_buffers[i]);
+          dri2_surf->color_buffers[i].age = 0;
+       }
+    }
+@@ -3043,24 +3231,38 @@ dri2_wl_swrast_get_drawable_info(struct dri_drawable *draw, int *x, int *y, int
+    *h = dri2_surf->base.Height;
+ }
+ 
++/* Reads the last frame into data, rows of dst_stride bytes: the driver's own
++ * buffer (dst_lent false), or the next back buffer, which may be lent.
++ */
+ static void
+-dri2_wl_swrast_get_image(struct dri_drawable *read, int x, int y, int w, int h,
+-                         char *data, void *loaderPrivate)
++dri2_wl_swrast_read_front(struct dri2_egl_surface *dri2_surf, int x, int y,
++                          int w, int h, char *data, int dst_stride,
++                          bool dst_lent)
+ {
+-   struct dri2_egl_surface *dri2_surf = loaderPrivate;
+    int copy_width = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, w);
+    int x_offset = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, x);
+    int src_stride = dri2_wl_swrast_get_stride_for_format(dri2_surf->format,
+                                                          dri2_surf->base.Width);
+-   int dst_stride = copy_width;
++   bool src_lent = dri2_surf->current && dri2_surf->current->tl_buffer;
++   bool swap = false;
+    char *src, *dst;
+ 
++   if (src_lent) {
++      src_stride = dri2_surf->current->tl_stride;
++      (void)dri2_wl_swrast_lent_format(dri2_surf, &swap);
++      /* Both lent: the same byte order, nothing to exchange. */
++      swap = swap && !dst_lent;
++   } else if (dst_lent) {
++      (void)dri2_wl_swrast_lent_format(dri2_surf, &swap);
++   }
++
+    src = dri2_wl_swrast_get_frontbuffer_data(dri2_surf);
+    /* this is already the most up-to-date buffer */
+    if (src == data)
+       return;
+    if (!src) {
+-      memset(data, 0, copy_width * h);
++      for (int row = 0; row < h; row++)
++         memset(data + (size_t)row * dst_stride, 0, copy_width);
+       return;
+    }
+ 
+@@ -3075,11 +3277,25 @@ dri2_wl_swrast_get_image(struct dri_drawable *read, int x, int y, int w, int h,
+    if (h > dri2_surf->base.Height - y)
+       h = dri2_surf->base.Height - y;
+ 
+-   for (; h > 0; h--) {
+-      memcpy(dst, src, copy_width);
+-      src += src_stride;
+-      dst += dst_stride;
+-   }
++   if (src_lent)
++      dri2_wl_swrast_sync(dri2_surf->current,
++                          DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
++   dri2_wl_swrast_copy_rows(dst, dst_stride, src, src_stride, copy_width, h,
++                            swap);
++   if (src_lent)
++      dri2_wl_swrast_sync(dri2_surf->current,
++                          DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
++}
++
++static void
++dri2_wl_swrast_get_image(struct dri_drawable *read, int x, int y, int w, int h,
++                         char *data, void *loaderPrivate)
++{
++   struct dri2_egl_surface *dri2_surf = loaderPrivate;
++
++   dri2_wl_swrast_read_front(
++      dri2_surf, x, y, w, h, data,
++      dri2_wl_swrast_get_stride_for_format(dri2_surf->format, w), false);
+ }
+ 
+ static void
+@@ -3094,11 +3310,17 @@ dri2_wl_swrast_put_image2(struct dri_drawable *draw, int op, int x, int y, int w
+    int dst_stride = dri2_wl_swrast_get_stride_for_format(dri2_surf->format,
+                                                          dri2_surf->base.Width);
+    int x_offset = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, x);
++   bool swap = false;
+    char *src, *dst;
+ 
+    assert(copy_width <= stride);
+ 
+    dst = dri2_wl_swrast_get_backbuffer_data(dri2_surf);
++   /* A lent buffer has its own row length and the R,G,B,A byte order. */
++   if (dri2_surf->back->tl_buffer) {
++      dst_stride = dri2_surf->back->tl_stride;
++      (void)dri2_wl_swrast_lent_format(dri2_surf, &swap);
++   }
+ 
+    dst += x_offset;
+    dst += y * dst_stride;
+@@ -3111,11 +3333,11 @@ dri2_wl_swrast_put_image2(struct dri_drawable *draw, int op, int x, int y, int w
+    if (h > dri2_surf->base.Height - y)
+       h = dri2_surf->base.Height - y;
+ 
+-   for (; h > 0; h--) {
+-      memcpy(dst, src, copy_width);
+-      src += stride;
+-      dst += dst_stride;
+-   }
++   dri2_wl_swrast_sync(dri2_surf->back,
++                       DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE);
++   dri2_wl_swrast_copy_rows(dst, dst_stride, src, stride, copy_width, h, swap);
++   dri2_wl_swrast_sync(dri2_surf->back,
++                       DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE);
+ }
+ 
+ static void
+@@ -3161,9 +3383,18 @@ dri2_wl_swrast_swap_buffers(_EGLDisplay *disp, _EGLSurface *draw,
+    char *dst = dri2_wl_swrast_get_backbuffer_data(dri2_surf);
+ 
+    /* partial copy, copy old content */
+-   if (copy_width < dst_stride)
+-      dri2_wl_swrast_get_image(NULL, 0, 0, dri2_surf->base.Width,
+-                                 dri2_surf->base.Height, dst, dri2_surf);
++   if (copy_width < dst_stride) {
++      bool dst_lent = dri2_surf->back->tl_buffer != NULL;
++      dri2_wl_swrast_sync(dri2_surf->back,
++                          DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE);
++      dri2_wl_swrast_read_front(dri2_surf, 0, 0, dri2_surf->base.Width,
++                                dri2_surf->base.Height, dst,
++                                dst_lent ? dri2_surf->back->tl_stride
++                                         : dst_stride,
++                                dst_lent);
++      dri2_wl_swrast_sync(dri2_surf->back,
++                          DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE);
++   }
+ 
+    driSwapBuffers(dri2_surf->dri_drawable, n_rects, rects);
+ 
+@@ -3215,6 +3446,21 @@ registry_handle_global_swrast(void *data, struct wl_registry *registry,
+          wl_registry_bind(registry, name, &wp_presentation_interface, 1);
+       wp_presentation_add_listener(dri2_dpy->wp_presentation,
+                                    &presentation_listener, dri2_dpy);
++   } else if (strcmp(interface, tl_buffer_pool_v1_interface.name) == 0 &&
++              version >= 2 &&
++              !debug_get_bool_option("TL_NO_HOST_BUFFERS", false)) {
++      /* allocate_cpu is since version 2. */
++      dri2_dpy->tl_pool =
++         wl_registry_bind(registry, name, &tl_buffer_pool_v1_interface, 2);
++   } else if (strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0 &&
++              version >= 2 &&
++              !debug_get_bool_option("TL_NO_HOST_BUFFERS", false)) {
++      /* Only to wrap lent buffers (create_immed, since version 2); the
++       * format events need no listener. Not dri2_dpy->wl_dmabuf: the GPU
++       * paths take that one as a sign of dma-buf rendering.
++       */
++      dri2_dpy->tl_dmabuf =
++         wl_registry_bind(registry, name, &zwp_linux_dmabuf_v1_interface, 2);
+ #ifdef MESA_WL_FIXES_VERSION
+    } else if (strcmp(interface, wl_fixes_interface.name) == 0) {
+       dri2_dpy->wl_fixes = wl_registry_bind(registry, name, &wl_fixes_interface,
+@@ -3377,6 +3623,10 @@ dri2_teardown_wayland(struct dri2_egl_display *dri2_dpy)
+ #endif
+    if (dri2_dpy->wl_dmabuf)
+       zwp_linux_dmabuf_v1_destroy(dri2_dpy->wl_dmabuf);
++   if (dri2_dpy->tl_dmabuf)
++      zwp_linux_dmabuf_v1_destroy(dri2_dpy->tl_dmabuf);
++   if (dri2_dpy->tl_pool)
++      tl_buffer_pool_v1_destroy(dri2_dpy->tl_pool);
+    if (dri2_dpy->wl_shm)
+       wl_shm_destroy(dri2_dpy->wl_shm);
+    if (dri2_dpy->wl_registry) {
+diff --git a/src/egl/meson.build b/src/egl/meson.build
+index b055360..9af23a1 100644
+--- a/src/egl/meson.build
++++ b/src/egl/meson.build
+@@ -110,6 +110,7 @@ if with_dri
+     files_egl += files('drivers/dri2/platform_wayland.c')
+     files_egl += wp_files['linux-dmabuf-v1']
+     files_egl += wp_files['presentation-time']
++    files_egl += wp_files['tl-buffer-pool-v1']
+     if with_wayland_bind_display
+       files_egl += [wayland_drm_client_protocol_h]
+       link_for_egl += [libwayland_drm]
+diff --git a/src/vulkan/wsi/tl-buffer-pool-v1.xml b/src/vulkan/wsi/tl-buffer-pool-v1.xml
+index d42dbaf..8ec658f 100644
+--- a/src/vulkan/wsi/tl-buffer-pool-v1.xml
++++ b/src/vulkan/wsi/tl-buffer-pool-v1.xml
+@@ -4,7 +4,7 @@
+     Termux Launcher. Private protocol between the launcher's compositor and its Mesa add-on.
+   </copyright>
+ 
+-  <interface name="tl_buffer_pool_v1" version="1">
++  <interface name="tl_buffer_pool_v1" version="2">
+     <description summary="buffers the compositor allocates for a client to draw into">
+       The compositor allocates buffers it can show directly, and lends them to the client as
+       dma-bufs. The client draws into one, wraps it in a wl_buffer through zwp_linux_dmabuf_v1
+@@ -27,9 +27,23 @@
+       <arg name="format" type="uint" summary="DRM fourcc"/>
+       <arg name="stride" type="uint" summary="the fewest bytes per row the client can take"/>
+     </request>
++
++    <request name="allocate_cpu" since="2">
++      <description summary="ask for one buffer the client writes with the CPU">
++        As allocate, for a client that fills the buffer with the CPU: the client maps the dma-buf
++        (mmap, MAP_SHARED, offset 0, size bytes) and brackets each frame's writes with
++        DMA_BUF_IOCTL_SYNC (DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE, then DMA_BUF_SYNC_END |
++        DMA_BUF_SYNC_WRITE). The answer is the same ready or failed event.
++      </description>
++      <arg name="id" type="new_id" interface="tl_pool_buffer_v1"/>
++      <arg name="width" type="uint"/>
++      <arg name="height" type="uint"/>
++      <arg name="format" type="uint" summary="DRM fourcc"/>
++      <arg name="stride" type="uint" summary="the fewest bytes per row the client can take"/>
++    </request>
+   </interface>
+ 
+-  <interface name="tl_pool_buffer_v1" version="1">
++  <interface name="tl_pool_buffer_v1" version="2">
+     <description summary="one lent buffer">
+       Destroying it ends the loan once the wl_buffer made from it is gone too.
+     </description>

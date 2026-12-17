@@ -1,5 +1,5 @@
 #!/bin/bash
-# build-mesa-wayland-egl.sh — Termux's Mesa libEGL_mesa.so.0 and Turnip rebuilt with three patches, packed as a
+# build-mesa-wayland-egl.sh — Termux's Mesa libEGL_mesa.so.0 and Turnip rebuilt with four patches, packed as a
 # small overlay for tlstore's mesa-wayland-egl item (an archive item), on a Linux host with Docker.
 #
 # Under Termux Launcher's Wayland Display there is no DRM render node, so stock Mesa's Wayland EGL
@@ -23,6 +23,15 @@
 # each frame (a BGRA one converted to RGBA) into it with the GPU, and follows the row length the
 # compositor picked. A compositor without the protocol, a refusal, or TL_NO_HOST_BUFFERS=1 in the
 # app's environment leaves the stock swapchain. GL apps on Zink present through the same WSI.
+#
+# 0004-mesa-egl-wayland-swrast-host-buffers.patch (0023 in packages/mesa) does the same for the
+# EGL Wayland software-presenting path (virgl: GALLIUM_DRIVER=virpipe, LIBGL_DRI3_DISABLE=1,
+# LIBGL_KOPPER_DISABLE=1): with tl_buffer_pool_v1 version 2 (allocate_cpu) each back buffer is a
+# CPU-writable dma-buf the compositor lends, written with DMA_BUF_IOCTL_SYNC brackets and wrapped
+# through zwp_linux_dmabuf_v1, so the compositor shows each frame without copying it. The lent bytes
+# are R,G,B,A (XBGR8888/ABGR8888); the driver's BGRA frames are swizzled on the copy into them.
+# Anything else keeps wl_shm, as does TL_NO_HOST_BUFFERS=1. It also moves the protocol XML 0003
+# adds to version 2 (0003 keeps binding version 1). It touches libEGL_mesa.so.0 only.
 #
 # The build is Termux's own: termux-packages at the pinned commit, the patch added to
 # packages/mesa, then `./scripts/run-docker.sh ./build-package.sh -I -a <arch> mesa` in Termux's
@@ -61,6 +70,7 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
 PATCH="$SCRIPT_DIR/0001-mesa-egl-wayland-kopper-dri2-without-render-node.patch"
 WSI_PATCH="$SCRIPT_DIR/0002-mesa-vulkan-wsi-wayland-acquire-fence.patch"
 HOST_BUFFERS_PATCH="$SCRIPT_DIR/0003-mesa-vulkan-wsi-wayland-host-buffers.patch"
+SWRAST_BUFFERS_PATCH="$SCRIPT_DIR/0004-mesa-egl-wayland-swrast-host-buffers.patch"
 # Where the item installs (items.tsv's install directory); the ICD file names Turnip by it.
 OVERLAY_DIR=/data/data/com.termux/files/usr/opt/tl-mesa-wayland
 LAUNCHER_SCRIPT="$SCRIPT_DIR/mesa-wayland-egl/tl-mesa-wayland"
@@ -112,6 +122,9 @@ cp "$WSI_PATCH" "$src/packages/mesa/$wsi_patch_name"
 hb_patch_name=0022-vulkan-wsi-wayland-host-buffers.patch
 [ ! -e "$src/packages/mesa/$hb_patch_name" ] || { echo "error: packages/mesa already has $hb_patch_name" >&2; exit 1; }
 cp "$HOST_BUFFERS_PATCH" "$src/packages/mesa/$hb_patch_name"
+swb_patch_name=0023-egl-wayland-swrast-host-buffers.patch
+[ ! -e "$src/packages/mesa/$swb_patch_name" ] || { echo "error: packages/mesa already has $swb_patch_name" >&2; exit 1; }
+cp "$SWRAST_BUFFERS_PATCH" "$src/packages/mesa/$swb_patch_name"
 
 echo "Building mesa $MESA_VERSION for $TL_TERMUX_ARCH in Termux's package-builder image..."
 (

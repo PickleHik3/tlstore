@@ -285,7 +285,7 @@ feature, never into a released binary.
 - musl (the loader) — MIT, `licenses/musl-MIT.txt`
 - dawn — MIT, `licenses/dawn-MIT.txt`, modified in the fork [PickleHik3/dawn](https://github.com/PickleHik3/dawn) (branch `tl`)
 - Nightglass (`herdr-nightglass`, layouts for the Herdr app) — MIT, `licenses/herdr-nightglass-MIT.txt`, unmodified; the asset carries its `LICENSE` too
-- Mesa (`mesa-wayland-egl`, Termux's `libEGL_mesa.so.0` and Turnip with two patches) — MIT, `licenses/mesa-MIT.txt`, modified by `recipes/cross/0001-mesa-egl-wayland-kopper-dri2-without-render-node.patch` and `recipes/cross/0002-mesa-vulkan-wsi-wayland-acquire-fence.patch`; built from Termux's `mesa` package source ([termux-packages](https://github.com/termux/termux-packages)) and [Mesa](https://archive.mesa3d.org/) as it fetches it
+- Mesa (`mesa-wayland-egl`, Termux's `libEGL_mesa.so.0` and Turnip with four patches) — MIT, `licenses/mesa-MIT.txt`, modified by `recipes/cross/0001-mesa-egl-wayland-kopper-dri2-without-render-node.patch` and `recipes/cross/0002-mesa-vulkan-wsi-wayland-acquire-fence.patch`, `recipes/cross/0003-mesa-vulkan-wsi-wayland-host-buffers.patch` and `recipes/cross/0004-mesa-egl-wayland-swrast-host-buffers.patch`; built from Termux's `mesa` package source ([termux-packages](https://github.com/termux/termux-packages)) and [Mesa](https://archive.mesa3d.org/) as it fetches it
 - `libstdc++.so.6` and `libgcc_s.so.1` — GCC 14.2.0, GPL-3.0-or-later with the GCC Runtime Library
   Exception, `licenses/gcc-runtime-GPL-3.0-with-exception.txt`, unmodified. The corresponding
   source is GCC 14.2.0 as Alpine builds it:
