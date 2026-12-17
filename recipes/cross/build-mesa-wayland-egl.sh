@@ -35,6 +35,10 @@
 #   share/vulkan/icd.d/freedreno_icd.<arch>.json    its ICD file, naming it by absolute path
 #   MESA_VERSION           one line, the Termux mesa package version (as dpkg reports it) built from
 #   bin/tl-mesa-wayland    the program the item's wrapper runs; prints the lib directory
+#   bin/tl-gl-check        a Wayland + EGL/GLES2 program (mesa-wayland-egl/tl-gl-check.c) that draws a fixed
+#                          four-colour pattern; the launcher's GPU benchmark reads a shown frame of it to
+#                          check lent frames. Built against the same Termux prefix as Mesa, needing only
+#                          libEGL, libGLESv2, libwayland-client and libwayland-egl.
 #
 # EVERY TERMUX MESA BUMP: the patched library must be built from the same Mesa as the stock
 # libgallium it loads beside (its DT_NEEDED names libgallium-<version>.so). When Termux moves its
@@ -153,6 +157,32 @@ elif [ "$TL_TERMUX_ARCH" = aarch64 ]; then
     exit 1
 fi
 cp "$LAUNCHER_SCRIPT" "$stage/bin/tl-mesa-wayland"
+
+# tl-gl-check: compiled with the NDK clang inside the package-builder image, against the prefix the
+# mesa build above just populated (Mesa, libwayland and their headers). The xdg-shell glue is
+# committed beside the source, so no wayland-scanner runs.
+gl_src="$src/output/tl-gl-check-src"
+rm -rf "$gl_src"
+mkdir -p "$gl_src"
+cp "$SCRIPT_DIR"/mesa-wayland-egl/tl-gl-check.c "$SCRIPT_DIR"/mesa-wayland-egl/xdg-shell-client-protocol.h \
+   "$SCRIPT_DIR"/mesa-wayland-egl/xdg-shell-protocol.c "$gl_src/"
+(
+    cd "$src"
+    ./scripts/run-docker.sh bash -c '
+        set -e
+        arch=$1
+        prefix=/data/data/com.termux/files/usr
+        ndk=$(ls -d /home/builder/lib/android-ndk-r* | head -1)
+        cc=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/$arch-linux-android24-clang
+        cd output/tl-gl-check-src
+        $cc -O2 -Wall -Wextra -I"$prefix/include" -o tl-gl-check tl-gl-check.c xdg-shell-protocol.c \
+            -L"$prefix/lib" -Wl,-rpath,"$prefix/lib" -Wl,--gc-sections -Wl,-s \
+            -lEGL -lGLESv2 -lwayland-client -lwayland-egl
+    ' bash "$TL_TERMUX_ARCH"
+)
+[ -s "$gl_src/tl-gl-check" ] || { echo "error: tl-gl-check did not build" >&2; exit 1; }
+cp "$gl_src/tl-gl-check" "$stage/bin/tl-gl-check"
+chmod 755 "$stage/bin/tl-gl-check"
 chmod 755 "$stage/bin/tl-mesa-wayland"
 chmod 644 "$stage/lib/libEGL_mesa.so.0" "$stage/MESA_VERSION"
 
