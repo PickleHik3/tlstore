@@ -304,7 +304,7 @@ EOF
 0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
 EOF
     : > "$ROOT/lists-x11"; : > "$ROOT/have/x11-repo"; : > "$ROOT/have/electron42"
-    # A real install asks apt; a dry run asks the package manager nothing and says the catalog's.
+    # A real install asks apt; a dry run does not ask it for sizes and says the catalog's.
     tl -y install big
     expect_no_out "apt says it is all here: nothing is said, whatever the catalog says" "Also installs"
     fresh

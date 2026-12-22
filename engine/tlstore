@@ -5217,9 +5217,10 @@ plan_show() {
     esac
 }
 
-# Nothing is fetched, written or asked of the package manager, so the build
-# tools are named, not checked for, and large packages are said from the
-# catalog's figures (plan_weight_say catalog).
+# Nothing is fetched or written, and the package manager is asked at most
+# whether a large package is here, so the build tools are named, not checked
+# for, and large packages are said from the catalog's figures
+# (plan_weight_say catalog).
 plan_show_install() {
     si_names=""
     say "Would install, in this order:"

@@ -981,14 +981,16 @@ used.` (`freed` counts as 0). apt 3's `Download size:` and `Space needed:` are r
 apt's decimal `B`, `kB`, `MB`, `GB`. `--assume-no` alone is not enough: apt asks only when it
 would install more than the names it was given, and installs without asking otherwise.
 `--print-uris` stops it before any download or install in that case, so the question never
-changes anything. A dry run still asks the package manager nothing, as before this Revision,
-so it says the catalog's `pkg-size=` figures when they are over the threshold.
+changes anything. A dry run does not ask apt for sizes, as before this Revision, so it says the
+catalog's `pkg-size=` figures when they are over the threshold. From tlstore 0.30 a `pkg` row
+whose packages are all installed is left out of those figures, in a dry run too: every upgrade
+plans it, for the package manager to check.
 
 | apt says | figures used |
 |---|---|
 | the two lines | apt's: `The packages this needs from Termux take <n> MB to download and <m> MB more on disk.` |
 | nothing to install, exit 0 | none: everything is here, nothing is said |
-| an error (a package it does not know: electron43 before the x11 source is read), or no apt (pacman) | the sum of the `pkg-size=` figures of the plan's install rows, said as the item page says it |
+| an error (a package it does not know: electron43 before the x11 source is read), or no apt (pacman) | the sum of the `pkg-size=` figures of the plan's install rows (but for packages already installed), said as the item page says it |
 | an error, and no row has `pkg-size=` | none: the install goes ahead without a figure |
 
 Over the threshold the line is said, then:
