@@ -156,6 +156,7 @@ write_catalog() {
         printf 'electron42\tpkg\t-\t*\telectron42\t-\t-\tx11-repo\thidden=1\tTermux'"'"'s Electron.\t%s\n' "$R5_NONE"
         printf 'newheavy\tpkg\t-\t*\tnewheavy\t-\t-\t-\thidden=1\tA part a later list adds.\t%s\n' "$R5_NONE"
         printf 'small\tpkg\t-\t*\tsmallpkg\t-\t-\t-\t-\tA small package.\t%s\n' "$R5_NONE"
+        printf 'heavypkg\tpkg\t-\t*\theavypkg\t-\t-\t-\tpkg-size=98,408;pkg-what=Heavy and its libraries\tA large package of its own.\t%s\n' "$R5_NONE"
         printf 'light\tfile\t1\t*\tfile://%s/note.conf\t%s\t~/.config/light.conf\t-\tpkg-size=10,20\tUnder the threshold.\t%s\n' \
             "$FX" "$(sha "$FX/note.conf")" "$R5_NONE"
         printf 'oddsize\tfile\t1\t*\tfile://%s/note.conf\t%s\t~/.config/oddsize.conf\t-\tpkg-size=1,2,3\tA pkg-size that is not two numbers.\t%s\n' \
@@ -365,6 +366,23 @@ EOF
     expect_status "on pacman" 0
     if grep -q '^pacman -Sy --needed --noconfirm x11-repo$' "$ROOT/pkg.log"; then pass; else fail "x11-repo goes in a call of its own there too" "$(cat "$ROOT/pkg.log")"; fi
     if grep -q '^apt-get' "$ROOT/pkg.log"; then fail "and apt-get is never run on pacman" "$(cat "$ROOT/pkg.log")"; else pass; fi
+
+    # A large package that is an item itself (codex): its size is said while it is not here, and
+    # not on every upgrade after that, which pacman checks anyway.
+    fresh
+    PATH_KNOB="$PACPATH" STDIN_TEXT='n
+' tl install heavypkg --dry-run
+    expect_out "on pacman a large package says its size before it installs" "Also installs Heavy and its libraries: about 98 MB"
+    PATH_KNOB="$PACPATH" tl install heavypkg -y
+    expect_status "and installs" 0
+    PATH_KNOB="$PACPATH" STDIN_TEXT='n
+' tl upgrade
+    expect_no_out "an upgrade does not call it new" "Also installs"
+    expect_no_out "nor ask about it" "Go ahead"
+    rm -f "$ROOT/have/heavypkg"
+    PATH_KNOB="$PACPATH" STDIN_TEXT='n
+' tl upgrade
+    expect_out "one that was uninstalled since is weighed again" "Also installs Heavy and its libraries"
 
     # The same order with pm_run itself faked: what plan_packages asks for, call by call.
     fresh

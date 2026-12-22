@@ -2172,6 +2172,7 @@ y
                 expect_status "$mv_verb with such a copy" 0
                 # remove puts back a file of yours from before the store's, so it may be there.
                 if grep -q 'written by termux-launcher' "$MV_BIN" 2>/dev/null; then fail "$mv_verb takes its command away" "$(cat "$MV_BIN")"; else pass; fi
+                [ "$mv_verb" != remove ] || expect_out "remove says the package is still there" "Termux's own droid package stays installed"
                 expect_no_file "$mv_verb takes its directory away" "$MV_LIB"
                 ;;
         esac

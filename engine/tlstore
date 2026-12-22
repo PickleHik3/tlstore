@@ -1529,6 +1529,14 @@ pkg_present() {
     fi
 }
 
+# pkg_item_present <name> — are all the packages of this pkg row installed?
+pkg_item_present() {
+    for pi_p in $(field "$(row "$1")" 5); do
+        pkg_present "$pi_p" || return 1
+    done
+    return 0
+}
+
 # Is this package really installed? Like pkg_present, but on a dpkg host a package that was
 # removed and left only its config files behind ("rc") does not count — apt's own view of it.
 conflict_present() {
@@ -1879,10 +1887,8 @@ already_here() {
         # still what runs.
         pkg)
             ! moved_to_pkg "$(field "$(state_row "$1")" 2)" || return 1
-            for ah_p in $(field "$ah_row" 5); do
-                pkg_present "$ah_p" || return 1
-            done
-            return 0
+            pkg_item_present "$1"
+            return
             ;;
         # A bundle's own step is never skipped: it is cheap, and login-shell=
         # has to happen again when the shell was changed or not there last time.
@@ -2815,7 +2821,13 @@ remove_item() {
             [ -n "$ri_item" ] && ri_shell=$(opt "$(field "$ri_item" 9)" login-shell)
             [ -n "$ri_shell" ] && unset_login_shell "$ri_shell"
             ;;
-        *) say "removed $ri_name" ;;
+        *)
+            say "removed $ri_name"
+            # Only the store's own copy went, of an item that is a package now.
+            if [ "$(field "$(row "$ri_name")" 2)" = pkg ] && pkg_item_present "$ri_name"; then
+                say "  Termux's own $ri_name package stays installed"
+            fi
+            ;;
     esac
     return 0
 }
@@ -5549,7 +5561,7 @@ plan_packages() {
 # a repo=1 row adds first, which apt does not read yet) it is `catalog`: the sum of the
 # pkg-size= figures of the plan's install rows, a stock Termux's figures, with pw_what naming the
 # packages of the first. `none` when there are no packages, or neither knows. With `catalog`
-# (a dry run) the package manager is not asked anything and the catalog's figures are used.
+# (a dry run) the package manager is not asked for sizes and the catalog's figures are used.
 plan_weigh() {
     pw_dl=0
     pw_disk=0
@@ -5573,6 +5585,9 @@ plan_weigh() {
         plan_split "$pw_line"
         [ "$ps_action" = install ] || continue
         item_weight "$(field "$(row "$ps_name")" 9)" || continue
+        # Every update plans a package the package manager is to check; one that
+        # is here already takes nothing like its whole size.
+        [ "$ps_kind" != pkg ] || ! pkg_item_present "$ps_name" || continue
         pw_dl=$((pw_dl + iw_dl))
         pw_disk=$((pw_disk + iw_disk))
         [ "$pw_how" = catalog ] || pw_what="$iw_what"
