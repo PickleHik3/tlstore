@@ -1399,8 +1399,10 @@ follows, and is laid over every later snapshot until a job ends: the self-update
 snapshot of its own, which used to wipe it.
 
 **An item that becomes a package.** When a row's kind is `pkg` and the state records `binary`,
-`archive`, `npm-musl` or `npm-android`, the item is an update: `name <TAB> have <TAB> Termux package
-<TAB> package`. Applying it installs the package first, then removes the files the state records
+`archive`, `npm-musl` or `npm-android`, the item is an update: `name <TAB> have <TAB> package <TAB>
+package`. Applying it installs the package first, then removes the files the state records
 under `~/.local/bin` and `~/.local/lib` (they would hide the package on PATH). If the package does
-not install, nothing is removed. `rollback` refuses such an item. On apt, `upgrade` installs the
+not install, nothing is removed. `rollback` refuses such an item. A tlstore before 0.30 that met such a
+row installed the package and left its own copy in front of it, unrecorded; `pkg_unhide` finds that
+by the npm source still in the row and gives the row back to the old copy, so the move is offered. On apt, `upgrade` installs the
 packages that are not here yet in a call of their own, since `--only-upgrade` passes them by.

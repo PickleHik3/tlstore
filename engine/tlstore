@@ -2015,6 +2015,26 @@ moved_to_pkg() {
     return 1
 }
 
+# pkg_unhide — puts right what a tlstore before 0.30 recorded when it installed
+# the package of an item that used to come from npm: it wrote the row as a
+# package's and left its own copy, which runs in the package's place, on disk
+# and unrecorded. The version and source it replaced are still in the row (a
+# package never has any), so the row becomes the old copy's again, and the
+# move is offered and carried out like any other. Nothing to do on nearly
+# every run, for one awk.
+pkg_unhide() {
+    [ -f "$STATE" ] || return 0
+    pu_names=$(awk -F "$TAB" '!/^#/ && $2 == "pkg" && $8 != "" && $9 ~ /^npm:/ { print $1 }' "$STATE")
+    for pu_n in $pu_names; do
+        [ -d "$LIB_DIR/$pu_n" ] && [ -f "$BIN_DIR/$pu_n" ] || continue
+        [ "$(head -c 200 "$BIN_DIR/$pu_n" | sed -n 2p)" = "# written by termux-launcher" ] || continue
+        awk -F "$TAB" -v OFS="$TAB" -v want="$pu_n" -v files="$LIB_DIR/$pu_n $BIN_DIR/$pu_n" '
+            !/^#/ && $1 == want { $2 = "npm-android"; $3 = $8; $5 = files; $6 = $9; $7 = "-"; $8 = $9 = $10 = "" }
+            { print }' "$STATE" > "$STATE.$$.new" || { rm -f "$STATE.$$.new"; return 0; }
+        mv "$STATE.$$.new" "$STATE"
+    done
+}
+
 # pkg_supersede <files> — takes away what the store installed for an item that
 # has since become a Termux package: the files its state row records. BIN_DIR
 # comes before $PREFIX/bin on PATH, so an old command left there would go on
@@ -4357,8 +4377,8 @@ snapshot_rows() {
                     note = (kind == "file") ? "config-asks" : ""
                     if (kind == "pkg") {
                         # moved_to_pkg, as the shell does it.
-                        upd = (ikind[name] != "pkg")
-                        new = "Termux package"
+                        upd = (ikind[name] ~ /^(binary|archive|npm-musl|npm-android)$/)
+                        new = "package"
                         note = "package"
                     } else if (kind == "bundle" || kind == "fisher") upd = 0
                     else if (kind == "npm-musl" || kind == "npm-android") {
@@ -4427,6 +4447,7 @@ cmd_snapshot() {
     [ "$sn_tsv" = 1 ] || { err "snapshot is for programs: use --tsv"; return 2; }
     need_catalog
     retire_pending
+    pkg_unhide
     sn_key=$(snapshot_key)
     sn_file="$CACHE_DIR/snapshot.tsv"
     sn_head="# tlstore snapshot${TAB}key=$sn_key"
@@ -4762,6 +4783,7 @@ plan_build() {
     PLAN=""
     PLAN_VERB="$pb_verb"
     PLAN_UNAVAILABLE=""
+    pkg_unhide
     pb_load
     case "$pb_verb" in
         install) plan_build_install "$@" ;;
@@ -5357,7 +5379,7 @@ plan_tsv() {
         [ "$ps_action" = install ] || continue
         # It is not a version that is newer, so this says what it becomes.
         if [ "$ps_why" = "$PLAN_MOVED" ]; then
-            printf '%s\t%s\t%s\t%s\n' "$ps_name" "$(installed_version "$ps_name")" "Termux package" package
+            printf '%s\t%s\t%s\t%s\n' "$ps_name" "$(installed_version "$ps_name")" package package
             continue
         fi
         [ "$ps_kind" != pkg ] || continue

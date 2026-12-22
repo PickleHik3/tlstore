@@ -30,7 +30,7 @@ Ten items, and each one brings whatever it needs along with it.
 | --- | --- |
 | `btop` | A resource monitor with the whole phone in view — every process, disk and network interface — run as the shell user through Shizuku. Launcher only. |
 | `claude-code` | [Claude Code](https://claude.com/claude-code), Anthropic's coding agent for the terminal. About 200 MB. |
-| `codex` | [Codex](https://github.com/openai/codex), OpenAI's coding agent for the terminal, from Termux's own package. About 370 MB. |
+| `codex` | [Codex](https://github.com/openai/codex), OpenAI's coding agent for the terminal, from Termux's own package. About 400 MB. |
 | `dawn` | A writing pad for the terminal: your markdown takes shape as you type, headings and all. |
 | `fastfetch` | System information beside an animated logo. It brings the layout; drop any GIF of yours at `~/Pictures/gif/skel.gif` and it plays there, otherwise you get text. |
 | `fish-shell` | The fish shell with the launcher's setup: a Pure-style prompt with icons in your wallpaper's colours, `eza`, `zoxide`, and the plugins below. |
@@ -321,7 +321,7 @@ claude
 ## Codex
 
 `tlstore install codex` installs Codex, OpenAI's coding agent for the terminal. It is Termux's own
-`codex` package, about 370 MB. Its own update check is switched off — `tlstore upgrade` (or
+`codex` package, about 400 MB. Its own update check is switched off — `tlstore upgrade` (or
 `pkg upgrade`) is how it gets new versions; the store does not say when one is out. If you installed
 Codex from the store before it became a Termux package, the store shows that as an update: it
 installs the package and takes its old copy away. Your sign-in and settings in `~/.codex` stay. In

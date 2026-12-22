@@ -2123,9 +2123,9 @@ y
     awk -F'\t' -v OFS='\t' '$1 == "droid" { $2 = "pkg"; $3 = "-"; $5 = "demo-one"; $9 = "-" } { print }' \
         "$ROOT/catalog.unmoved" > "$MV_CAT"
     tl update --check --tsv --offline
-    expect_out "an item that became a package is an update" $'^droid\t3.0.0\tTermux package\tpackage$'
+    expect_out "an item that became a package is an update" $'^droid\t3.0.0\tpackage\tpackage$'
     tl_stdout snapshot --tsv
-    expect_out "and in the snapshot" $'^update\tdroid\t3.0.0\tTermux package\tpackage$'
+    expect_out "and in the snapshot" $'^update\tdroid\t3.0.0\tpackage\tpackage$'
     tl update --check --offline
     expect_out "and said in words" "droid is a Termux package now; upgrade installs that in place of 3.0.0"
     tl rollback droid -y
@@ -2152,6 +2152,37 @@ y
     done
     tl_stdout snapshot --tsv
     expect_no_out "and it is no longer an update" $'^update\tdroid\t'
+    # tlstore 0.29 with this list installed the package, recorded the row as one and left its own
+    # copy running in front of it: that is found again, by any way in.
+    for mv_verb in update snapshot upgrade install remove; do
+        awk -F'\t' -v OFS='\t' '$1 == "droid" { $8 = $3; $9 = $6; $2 = "pkg"; $3 = "-"; $5 = ""; $6 = "demo-one"; $7 = "-" } { print }' \
+            "$ROOT/state.unmoved" > "$TESTHOME/.local/share/tlstore/installed.tsv"
+        rm -rf "$MV_LIB"; cp -r "$ROOT/lib.unmoved" "$MV_LIB"; cp "$ROOT/bin.unmoved" "$MV_BIN"
+        case "$mv_verb" in
+            update)
+                tl update --check --tsv --offline
+                expect_out "a copy an older tlstore left in front of the package is an update" $'^droid\t3.0.0\tpackage\tpackage$'
+                ;;
+            snapshot)
+                tl_stdout snapshot --tsv
+                expect_out "and one in the snapshot" $'^update\tdroid\t3.0.0\tpackage\tpackage$'
+                ;;
+            *)
+                tl "$mv_verb" droid -y
+                expect_status "$mv_verb with such a copy" 0
+                # remove puts back a file of yours from before the store's, so it may be there.
+                if grep -q 'written by termux-launcher' "$MV_BIN" 2>/dev/null; then fail "$mv_verb takes its command away" "$(cat "$MV_BIN")"; else pass; fi
+                expect_no_file "$mv_verb takes its directory away" "$MV_LIB"
+                ;;
+        esac
+    done
+    # A command of the user's own by that name is not tlstore's to take.
+    awk -F'\t' -v OFS='\t' '$1 == "droid" { $8 = $3; $9 = $6; $2 = "pkg"; $3 = "-"; $5 = ""; $6 = "demo-one"; $7 = "-" } { print }' \
+        "$ROOT/state.unmoved" > "$TESTHOME/.local/share/tlstore/installed.tsv"
+    cp -r "$ROOT/lib.unmoved" "$MV_LIB"; printf '#!/bin/sh\necho mine\n' > "$MV_BIN"
+    tl upgrade droid -y
+    expect_file "your own command by that name stays" "$MV_BIN"
+    rm -rf "$MV_LIB" "$MV_BIN"
     tl remove droid -y
     cp "$ROOT/catalog.unmoved" "$MV_CAT"
     rm -rf "$ROOT/lib.unmoved" "$ROOT/bin.unmoved" "$ROOT/state.unmoved" "$ROOT/catalog.unmoved"

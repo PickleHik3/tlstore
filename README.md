@@ -211,7 +211,7 @@ api.anthropic.com, and the interactive UI.
 ## Codex
 
 On `com.termux` the store installs Termux's own `codex` package, built from
-[openai/codex](https://github.com/openai/codex) for aarch64 and x86_64. About 370 MB on disk.
+[openai/codex](https://github.com/openai/codex) for aarch64 and x86_64. About 400 MB on disk.
 
 The `io.vaj.tl` edition's package repository does not have it, so there the item is still the last
 build of [DioNanos/codex-termux](https://github.com/DioNanos/codex-termux) (0.163.0, Apache-2.0),
