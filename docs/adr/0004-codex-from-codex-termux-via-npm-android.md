@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR 0008 on com.termux; still in force on io.vaj.tl
 date: 2026-10-04
 ---
 

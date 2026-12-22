@@ -263,13 +263,17 @@ fn count_line(items: usize, installed: usize) -> String {
     format!("{} item{} · {} installed", items, if items == 1 { "" } else { "s" }, installed)
 }
 
+/// What the masthead says while the check for updates runs, the longest that fits.
+const CHECKING: [&str; 2] = ["checking for updates…", "checking…"];
+
 /// The masthead's two shapes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Masthead {
     /// Front: the wordmark (tap: home) over the masthead row and the blank under it, `↑ N
     /// updates` or `updates · all` right-aligned on the first and `N items · M installed` on
-    /// the second; with neither, the counts move up level with the wordmark's top row.
-    Front { updates: usize, filter: bool, items: usize, installed: usize },
+    /// the second; with neither, the counts move up level with the wordmark's top row. While
+    /// `checking` and with no update known yet, the first says `checking for updates…`.
+    Front { updates: usize, checking: bool, filter: bool, items: usize, installed: usize },
     /// Item and Installing: `‹ apps` (tap: back) and the upstream link, or `our setup`.
     Page { repo: Option<String>, setup: bool },
 }
@@ -306,7 +310,7 @@ pub fn draw_header(p: &mut Paint, h: &Header, c: &HeaderContent) {
 
     // Masthead.
     match &c.masthead {
-        Masthead::Front { updates, filter, items, installed } => {
+        Masthead::Front { updates, checking, filter, items, installed } => {
             // The wordmark: `tlstore` in half-block letters over the masthead row and the
             // blank under it (as dawn draws its name), where the header has that blank and the
             // room; plain bold text in one row otherwise.
@@ -336,7 +340,15 @@ pub fn draw_header(p: &mut Paint, h: &Header, c: &HeaderContent) {
                 (p.text(El::Mark, x0, y, "tlstore", pal.ink_s().bold()), 1)
             };
             p.hit(Rect::new(x0, y, mark_end - x0, mark_rows), A_HOME);
-            if *items > 0 && !*filter && *updates == 0 {
+            // Said only while there is nothing better to say: without it, a check still on its
+            // way looks the same as nothing to update.
+            let checking = (*checking && !*filter && *updates == 0)
+                .then(|| {
+                    let room = right.saturating_sub(mark_end + 2);
+                    CHECKING.into_iter().find(|t| text_width(t) as u16 <= room)
+                })
+                .flatten();
+            if *items > 0 && !*filter && *updates == 0 && checking.is_none() {
                 // Nothing else on the right: the counts sit level with the wordmark's top row,
                 // a row clear of the picture under the masthead. (Half-row centring is not
                 // possible in text: OSC 66 half-size glyphs still take a cell each at 2×.)
@@ -361,6 +373,8 @@ pub fn draw_header(p: &mut Paint, h: &Header, c: &HeaderContent) {
                 let text = format!("↑ {updates} update{}", if *updates == 1 { "" } else { "s" });
                 let cx = p.right(El::Context, right, y, &text, pal.accent_s());
                 p.hit(Rect::new(cx, y, right - cx, 1), A_CONTEXT);
+            } else if let Some(text) = checking {
+                p.right(El::Context, right, y, text, pal.dim_s());
             }
         }
         Masthead::Page { repo, setup } => {

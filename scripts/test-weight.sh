@@ -401,6 +401,25 @@ EOF
     expect_status "a small one" 0
     expect_no_out "asks nothing, as before" "Go ahead?"
 
+    # --- upgrade on apt: --only-upgrade passes by what is not here yet, so an item that became
+    # a package is installed, and the one already here only upgraded ---
+    fresh
+    ln -sf "$FIXBIN/apt-get" "$FIXBIN/apt"
+    mkdir -p "$TESTHOME/.local/share/tlstore" "$TESTHOME/.local/bin" "$TESTHOME/.local/lib/small"
+    printf 'old\n' > "$TESTHOME/.local/bin/small"
+    : > "$ROOT/have/electron42"; : > "$ROOT/have/x11-repo"; : > "$ROOT/lists-x11"
+    {
+        printf 'small\tnpm-android\t1.0\t20260101-000000\t%s %s\tnpm:old#bin/small\t-\t0.9\tnpm:old#bin/small\t-\trequested\n' \
+            "$TESTHOME/.local/lib/small" "$TESTHOME/.local/bin/small"
+        printf 'electron42\tpkg\t-\t20260101-000000\t\telectron42\t-\t\t\t\tauto\n'
+    } > "$TESTHOME/.local/share/tlstore/installed.tsv"
+    tl upgrade --offline -y
+    expect_status "apt: an upgrade that brings a new package" 0
+    if grep -q '^pkg install -y smallpkg$' "$ROOT/pkg.log"; then pass; else fail "apt: the new package is installed" "$(cat "$ROOT/pkg.log")"; fi
+    if grep -q '^apt-get install -y -qq --only-upgrade .*electron42 ' "$ROOT/pkg.log"; then pass; else fail "apt: the one already here is upgraded" "$(cat "$ROOT/pkg.log")"; fi
+    if [ ! -e "$TESTHOME/.local/bin/small" ] && [ ! -e "$TESTHOME/.local/lib/small" ]; then pass; else fail "apt: and the store's old copy is gone"; fi
+    rm -f "$FIXBIN/apt"
+
     # --- the item page: info and snapshot carry the line over the threshold only ---
     fresh
     tl info big --tsv

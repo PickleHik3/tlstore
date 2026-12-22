@@ -88,7 +88,7 @@ header_for(p, st, name, body_need, readme_first, reserve, animate) -> (Header, O
   (Front after the 150 ms rest, Item); Installing passes false. TLSTORE_MOTION=0 or --shot: frame 1 only.
 picture_in(st, pics, path, box_w, box_h) -> Lookup  // a README picture, contain-fitted by the worker
 paint: Paint{f,fx,scene,clip,scroll}: text/text_clip/right/centred/fill/hline/sized/picture(el,pic,col,row,(off_x,off_y),pid)/hit/link; alpha fades
-  toward the surface, pictures hide under 0.5. draw_header(p,&Header,&HeaderContent{masthead: Masthead::{Front{updates,filter},Page{repo,setup}},
+  toward the surface, pictures hide under 0.5. draw_header(p,&Header,&HeaderContent{masthead: Masthead::{Front{updates,checking,filter,items,installed},Page{repo,setup}},
   picture, name, standfirst, facts: Facts{state,version,new,more}}); draw_keys(p,&Header,&Slots) /*[Option<Slot{label,words,key,on}>;5]; None not shown, off dim in place*/;
   draw_notice(p,&Header,text). Taps: A_HOME 1, A_BACK 2, A_CONTEXT 3 (updates / repo), A_ALL 4, A_HEADER 5, A_SELF 6 (Front: the tlstore hint), A_KEY0+i 10..14; screens use 100+.
 readme: parse(md, skip:&[String]) -> Doc{first_image, blocks: Vec<Block>} (drop rules of REVISION-6.md; SKIP_SECTIONS + skip, case-insensitive);

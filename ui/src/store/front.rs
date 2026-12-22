@@ -217,6 +217,7 @@ impl View for Front {
         let content = HeaderContent {
             masthead: Masthead::Front {
                 updates: st.cat.updates.len(),
+                checking: st.refreshing,
                 filter: self.filter,
                 items: st.cat.items.len(),
                 installed: st.cat.items.iter().filter(|i| i.installed.is_some()).count(),
@@ -243,6 +244,7 @@ impl View for Front {
         if list.is_empty() {
             let msg = match (&st.cat.error, self.filter) {
                 (Some(e), _) => e.clone(),
+                (None, true) if st.refreshing => "Checking for updates…".to_string(),
                 (None, true) => "Everything is up to date.".to_string(),
                 (None, false) if st.cat.loading => "Loading…".to_string(),
                 (None, false) => "Nothing here yet.".to_string(),

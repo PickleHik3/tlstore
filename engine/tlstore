@@ -56,7 +56,7 @@
 
 set -u
 
-TLSTORE_VERSION=0.29
+TLSTORE_VERSION=0.30
 
 # The first tlstore whose `update` only refreshes and lists (Revision 19);
 # `upgrade` installs. An engine before it hands an update it has just
@@ -831,7 +831,19 @@ opt() {
     printf '%s' "$1" | tr ';' '\n' | sed -n "s/^$2=//p" | head -1
 }
 
-commas() { printf '%s' "$1" | tr ',' ' '; }
+# "a,b" → "a b". No program is started: the plan asks this of every item, and
+# starting one is what is slow on a phone.
+commas() {
+    cm_rest="$1"
+    cm_out=""
+    while :; do
+        case "$cm_rest" in
+            *,*) cm_out="$cm_out${cm_rest%%,*} "; cm_rest="${cm_rest#*,}" ;;
+            *) break ;;
+        esac
+    done
+    printf '%s' "$cm_out$cm_rest"
+}
 
 # " a  b " → "a, b", for reading out a list of names.
 words_list() { printf '%s' "$1" | sed 's/^ *//; s/ *$//; s/  */, /g'; }
@@ -1729,35 +1741,92 @@ map_get() {
     return 1
 }
 
-# What one run has read of the catalog, a row per name at most: its kind (-
-# when it has no row here), version, requires (commas) and flags (h hidden,
-# r retired).
-PB_KIND=" "
-PB_VER=" "
-PB_DEPS=" "
-PB_FLAGS=" "
+# A map of what is asked for over and over (every row, everything installed) is
+# a shell variable per name instead: taking a value out of a long string is slow
+# in Android's shell, and it is asked hundreds of times.
+# kv_set <map> <name> <value>; kv_get <map> <name> sets mg_v, as map_get does.
+# A name that is not an item's ([a-z0-9-]+) is in no map, and never reaches eval.
+kv_key() {
+    case "$1" in
+        ''|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1 ;;
+    esac
+    kv_k="$1"
+    while :; do
+        case "$kv_k" in
+            *-*) kv_k="${kv_k%%-*}_${kv_k#*-}" ;;
+            *) return 0 ;;
+        esac
+    done
+}
 
-# pb_row <name> — sets prw_kind, prw_ver, prw_deps (commas) and prw_flags.
+kv_set() {
+    kv_key "$2" || return 0
+    eval "KV_$1_$kv_k=\$3"
+}
+
+kv_get() {
+    mg_v=""
+    kv_key "$2" || return 1
+    eval "mg_v=\${KV_$1_$kv_k-}"
+    [ -n "$mg_v" ]
+}
+
+# What one run has read of the catalog, a row per name at most (the map PB):
+# its kind (- when it has no row here), version, requires (commas), the same
+# with spaces, and flags (h hidden, r retired), each ended by a |.
+PB_LOADED=0
+PB_NAMES=""
+
+# pb_row <name> — sets prw_kind, prw_ver, prw_deps (commas), prw_need (the same
+# names, spaces between) and prw_flags.
 pb_row() {
-    if map_get "$PB_KIND" "$1"; then
-        prw_kind="$mg_v"
-        map_get "$PB_VER" "$1"; prw_ver="$mg_v"
-        map_get "$PB_DEPS" "$1"; prw_deps="$mg_v"
-        map_get "$PB_FLAGS" "$1"; prw_flags="$mg_v"
+    if kv_get PB "$1"; then
+        prw_kind="${mg_v%%"|"*}"; mg_v="${mg_v#*"|"}"
+        prw_ver="${mg_v%%"|"*}"; mg_v="${mg_v#*"|"}"
+        prw_deps="${mg_v%%"|"*}"; mg_v="${mg_v#*"|"}"
+        prw_need="${mg_v%%"|"*}"; mg_v="${mg_v#*"|"}"
+        prw_flags="${mg_v%%"|"*}"
         return 0
     fi
-    prw_kind="-"; prw_ver="-"; prw_deps=""; prw_flags=""
-    if [ -n "$CATALOG" ] && load_item "$1"; then
+    prw_kind="-"; prw_ver="-"; prw_deps=""; prw_need=""; prw_flags=""
+    if [ "$PB_LOADED" = 0 ] && [ -n "$CATALOG" ] && load_item "$1"; then
         prw_kind="$it_kind"
         prw_ver="${it_version:--}"
         [ "$it_requires" = "-" ] || prw_deps="$it_requires"
+        prw_need=$(commas "$prw_deps")
         case ";$it_options;" in *";hidden=1;"*) prw_flags="h" ;; esac
         case ";$it_options;" in *";retired=1;"*) prw_flags="${prw_flags}r" ;; esac
     fi
-    PB_KIND="$PB_KIND$1=$prw_kind "
-    PB_VER="$PB_VER$1=$prw_ver "
-    PB_DEPS="$PB_DEPS$1=$prw_deps "
-    PB_FLAGS="$PB_FLAGS$1=$prw_flags "
+    PB_NAMES="$PB_NAMES $1"
+    kv_set PB "$1" "$prw_kind|$prw_ver|$prw_deps|$prw_need|$prw_flags|"
+}
+
+# pb_load — every row pb_row can be asked for, read in one pass over the
+# catalog. Looking them up one by one reads the whole list again for each.
+pb_load() {
+    for pl_n in $PB_NAMES; do
+        kv_set PB "$pl_n" ""
+    done
+    PB_NAMES=""
+    PB_LOADED=0
+    [ -n "$CATALOG" ] || return 0
+    pl_rows=$(rows | awk -F "$TAB" '{
+        o = ";" $9 ";"
+        f = (index(o, ";hidden=1;") ? "h" : "") (index(o, ";retired=1;") ? "r" : "")
+        deps = ($8 == "-") ? "" : $8
+        need = deps
+        gsub(/,/, " ", need)
+        print $1 "=" $2 "|" ($3 == "" ? "-" : $3) "|" deps "|" need "|" f "|"
+    }')
+    while IFS= read -r pl_n; do
+        [ -n "$pl_n" ] || continue
+        PB_NAMES="$PB_NAMES ${pl_n%%=*}"
+        kv_set PB "${pl_n%%=*}" "${pl_n#*=}"
+    done <<EOF
+$pl_rows
+EOF
+    # A name that is not there now has no row here.
+    PB_LOADED=1
 }
 
 # plan_order <names> — the same names in the order they have to be installed:
@@ -1772,7 +1841,7 @@ plan_order() {
         for po_n in $po_left; do
             pb_row "$po_n"
             po_ready=1
-            for po_d in $(commas "$prw_deps"); do
+            for po_d in $prw_need; do
                 in_list "$1" "$po_d" || continue
                 in_list "$po_out" "$po_d" || { po_ready=0; break; }
             done
@@ -1806,7 +1875,10 @@ already_here() {
         # A package counts only while it is really there: one taken away behind
         # tlstore's back (pkg uninstall) is still in the state, and trusting that
         # would skip it on every install from then on.
+        # Nor while the store's own copy, from before the item was a package, is
+        # still what runs.
         pkg)
+            ! moved_to_pkg "$(field "$(state_row "$1")" 2)" || return 1
             for ah_p in $(field "$ah_row" 5); do
                 pkg_present "$ah_p" || return 1
             done
@@ -1853,7 +1925,7 @@ drop_build_tools() {
     for db_f in "${CACHE_DIR:?}"/*; do
         [ -e "$db_f" ] || continue
         case "${db_f##*/}" in
-            pictures|readme|snapshot.tsv|last-update.log) ;;
+            pictures|readme|snapshot.tsv|npm-latest.tsv|last-update.log) ;;
             *) rm -rf "$db_f" 2>/dev/null || true ;;
         esac
     done
@@ -1922,7 +1994,39 @@ install_item() {
 # and plan_apply only comes here when every package of this item is present:
 # all that is left is to record it.
 do_pkg() {
+    dp_row=$(state_row "$ii_name" 2>/dev/null || true)
+    if moved_to_pkg "$(field "$dp_row" 2)"; then
+        pkg_supersede "$(field "$dp_row" 5)"
+        # The version before it was the store's own, and cannot be gone back to.
+        SR_CLEAR_PREV=1
+        state_record "$ii_name" pkg "$ii_version"
+        SR_CLEAR_PREV=0
+        return 0
+    fi
     state_record "$ii_name" pkg "$ii_version"
+}
+
+# moved_to_pkg <kind recorded> — is an item whose row is a package now still
+# here as something the store put in place itself?
+moved_to_pkg() {
+    case "$1" in
+        binary|archive|npm-musl|npm-android) return 0 ;;
+    esac
+    return 1
+}
+
+# pkg_supersede <files> — takes away what the store installed for an item that
+# has since become a Termux package: the files its state row records. BIN_DIR
+# comes before $PREFIX/bin on PATH, so an old command left there would go on
+# running in the package's place; a .bak of what was there before it stays put
+# away for the same reason. Reached once the package itself is present.
+pkg_supersede() {
+    for px_f in $1; do
+        case "$px_f" in
+            "$BIN_DIR"/?*|"$LIB_DIR"/?*) rm -rf "$px_f" ;;
+        esac
+    done
+    say "  Termux's package takes the place of the store's own copy of $ii_name"
 }
 
 do_binary() {
@@ -2165,6 +2269,60 @@ npm_latest_version() {
     curl -fsSL --connect-timeout 5 --max-time 60 "$NPM_REGISTRY/$nl_package/latest" 2>/dev/null | json_field version
 }
 
+# NPM_LATEST — what the registry last said each package's latest is, a line
+# each: package <TAB> version. A check writes it and so does an install, so the
+# store can show a waiting npm update the moment it opens, and still does after
+# its list is read again, without asking the registry.
+NPM_LATEST="$CACHE_DIR/npm-latest.tsv"
+
+# npm_package <source> — npm:<package>#<exe> → <package>
+npm_package() {
+    npk="${1#npm:}"
+    printf '%s' "${npk%#*}"
+}
+
+# npm_remembered <source> — the version NPM_LATEST has for it, or nothing.
+npm_remembered() {
+    [ -f "$NPM_LATEST" ] || return 0
+    awk -F "$TAB" -v want="$(npm_package "$1")" '$1 == want { print $2; exit }' "$NPM_LATEST"
+}
+
+# npm_remember <source> <version>
+npm_remember() {
+    [ -n "$2" ] || return 0
+    [ "$(npm_remembered "$1")" != "$2" ] || return 0
+    mkdir -p "$CACHE_DIR"
+    nr_package=$(npm_package "$1")
+    nr_tmp="$NPM_LATEST.$$.new"
+    {
+        [ ! -f "$NPM_LATEST" ] || awk -F "$TAB" -v want="$nr_package" '$1 != want' "$NPM_LATEST"
+        printf '%s\t%s\n' "$nr_package" "$2"
+    } > "$nr_tmp"
+    mv "$nr_tmp" "$NPM_LATEST" 2>/dev/null || rm -f "$nr_tmp"
+}
+
+# npm_ask_latest <items> — asks the registry about all of them at once, and
+# remembers each answer. One that does not come keeps what was remembered.
+npm_ask_latest() {
+    na_dir="$CACHE_DIR/npm.$$"
+    CANCEL_EXTRA="$na_dir"
+    mkdir -p "$na_dir" || return 0
+    na_pids=""
+    for na_n in $1; do
+        na_src=$(field "$(row "$na_n")" 5)
+        printf '%s\n' "$na_src" > "$na_dir/$na_n.src"
+        npm_latest_version "$na_src" > "$na_dir/$na_n" &
+        na_pids="$na_pids $!"
+    done
+    # shellcheck disable=SC2086  # a list of process ids, split on purpose
+    [ -z "$na_pids" ] || wait $na_pids || :
+    for na_n in $1; do
+        npm_remember "$(cat "$na_dir/$na_n.src")" "$(cat "$na_dir/$na_n")"
+    done
+    rm -rf "$na_dir"
+    CANCEL_EXTRA=""
+}
+
 # np_runtime_refresh <installed> <copy> <mode> — replaces an npm-musl
 # program's copy of a musl part when the installed part differs. The copy is
 # renamed into place, never written over: a running program has it mapped.
@@ -2222,6 +2380,7 @@ do_npm_musl() {
         sha512-*) ;;
         *) err "$ii_name came without a checksum — nothing was installed"; return 1 ;;
     esac
+    [ "$np_want" != latest ] || npm_remember "$ii_source" "$np_version"
     np_expect=$(printf '%s' "${np_integrity#sha512-}" | base64 -d | od -An -v -tx1 | tr -d ' \n')
 
     # An npm-musl copy patched before the rpath-first marker may be one that
@@ -2701,8 +2860,21 @@ retire_item() {
 # every start without any refresh, and a retired row is hidden, so the store
 # UI can neither show it as an update nor ask for one.
 retire_pending() {
-    for rp_n in $(installed_names); do
-        ! retired_item "$rp_n" || retire_item "$rp_n" >&2
+    [ -f "$STATE" ] || return 0
+    # One pass for the names: this runs before every snapshot, and nearly
+    # always finds none.
+    rp_names=$(rows | awk -F "$TAB" -v state="$STATE" '
+        BEGIN {
+            while ((getline line < state) > 0) {
+                if (line ~ /^#/) continue
+                split(line, f, "\t")
+                if (f[1] != "") inst[f[1]] = 1
+            }
+            close(state)
+        }
+        ($1 in inst) && $9 ~ /(^|;)retired=1(;|$)/ { print $1 }')
+    for rp_n in $rp_names; do
+        retire_item "$rp_n" >&2
     done
 }
 
@@ -3974,10 +4146,10 @@ readme_first_image() {
 # everything rows() filters on. When none of it changed, neither did the
 # answer.
 snapshot_key() {
-    printf 'v=%s;serial=%s;catalog=%s:%s;state=%s;held=%s;cache=%s;channel=%s;host=%s;arch=%s;pkg=%s;lver=%s;home=%s;prefix=%s' \
+    printf 'v=%s;serial=%s;catalog=%s:%s;state=%s;held=%s;cache=%s;channel=%s;npm=%s;host=%s;arch=%s;pkg=%s;lver=%s;home=%s;prefix=%s' \
         "$TLSTORE_VERSION" "$CATALOG_SERIAL" "$CATALOG" "$(file_stamp "$CATALOG")" \
         "$(file_stamp "$STATE")" "$(file_stamp "$HELD")" "$(file_stamp "$CACHE_DIR/.changed")" \
-        "$(channel_stamp)" \
+        "$(channel_stamp)" "$(npm_stamp)" \
         "$HOST" "$ARCH" "$APP_PACKAGE" "$LAUNCHER_VERSION" "$HOME" "$PREFIX"
 }
 
@@ -3987,6 +4159,12 @@ snapshot_key() {
 channel_stamp() {
     [ -f "$CHANNEL_FILE" ] || return 0
     awk -F "$TAB" '{ printf "%s:%s:%s,", $1, $2, $4 }' "$CHANNEL_FILE"
+}
+
+# npm_stamp — NPM_LATEST's lines, in the key as they are.
+npm_stamp() {
+    [ -f "$NPM_LATEST" ] || return 0
+    awk -F "$TAB" '{ printf "%s:%s,", $1, $2 }' "$NPM_LATEST"
 }
 
 # snapshot_channels — a `channel` line per channel CHANNEL_FILE has an
@@ -4009,7 +4187,7 @@ snapshot_channels() {
 snapshot_rows() {
     sn_codex=0
     [ ! -d "$HOME/.codex" ] || sn_codex=1
-    rows | awk -F "$TAB" -v OFS="$TAB" -v state="$STATE" -v heldfile="$HELD" -v home="$HOME" \
+    rows | awk -F "$TAB" -v OFS="$TAB" -v state="$STATE" -v heldfile="$HELD" -v npmfile="$NPM_LATEST" -v home="$HOME" \
         -v bindir="$BIN_DIR" -v libdir="$LIB_DIR" -v privdir="$PRIV_DIR" \
         -v skillsdir="$SKILLS_DIR" -v codex="$sn_codex" \
         -v cachedir="$CACHE_DIR" -v launcher_raw="$LAUNCHER_RAW" -v binaries_raw="$BINARIES_RAW" \
@@ -4105,9 +4283,14 @@ snapshot_rows() {
             while ((getline line < state) > 0) {
                 if (line ~ /^#/) continue
                 n = split(line, f, "\t")
-                if (n > 0 && f[1] != "") { inst[f[1]] = 1; iver[f[1]] = f[3] }
+                if (n > 0 && f[1] != "") { inst[f[1]] = 1; ikind[f[1]] = f[2]; iver[f[1]] = f[3] }
             }
             close(state)
+            while ((getline line < npmfile) > 0) {
+                n = split(line, f, "\t")
+                if (n > 1) npm[f[1]] = f[2]
+            }
+            close(npmfile)
             # A held item is not offered an update; a missing file just ends the loop.
             while ((getline line < heldfile) > 0)
                 if (line != "") held[line] = 1
@@ -4170,12 +4353,25 @@ snapshot_rows() {
                     upd = 0
                 } else {
                     upd = 0
+                    new = ver
                     note = (kind == "file") ? "config-asks" : ""
-                    if (kind == "pkg" || kind == "bundle" || kind == "fisher") upd = 0
-                    else if (kind == "npm-musl" || kind == "npm-android") upd = (ver != "latest" && ver != have)
-                    else upd = (ver != have)
+                    if (kind == "pkg") {
+                        # moved_to_pkg, as the shell does it.
+                        upd = (ikind[name] != "pkg")
+                        new = "Termux package"
+                        note = "package"
+                    } else if (kind == "bundle" || kind == "fisher") upd = 0
+                    else if (kind == "npm-musl" || kind == "npm-android") {
+                        if (ver == "latest") {
+                            new = src
+                            sub(/^npm:/, "", new); sub(/#[^#]*$/, "", new)
+                            new = (new in npm) ? npm[new] : have
+                            note = "latest"
+                        }
+                        upd = (new != have)
+                    } else upd = (ver != have)
                 }
-                if (upd) print "update", name, have, ver, note
+                if (upd) print "update", name, have, new, note
             }
             if (!hidden) {
                 if (dash($23) != "-") asset(name, "picture", $23, dash($24))
@@ -4187,32 +4383,26 @@ snapshot_rows() {
 }
 
 # snapshot_cached — passes snapshot_rows through, turning each `check` and
-# `probe` line into a `cached` line when the file is really here (nothing is
-# forked for a check; a probe hashes the URL, as cache_fetch does).
+# `probe` line into a `cached` line when the file is really here. awk does all
+# but the probes, whose path takes a hash of the URL (as cache_fetch does): the
+# shell starts a program for every line it prints on Android, which made this
+# most of the wait for the store's list.
 snapshot_cached() {
-    while IFS= read -r sc_line; do
-        case "$sc_line" in
-            "check$TAB"*|"probe$TAB"*)
-                sc_kind="${sc_line%%"$TAB"*}"
-                sc_rest="${sc_line#*"$TAB"}"
-                sc_name="${sc_rest%%"$TAB"*}"
-                sc_rest="${sc_rest#*"$TAB"}"
-                sc_what="${sc_rest%%"$TAB"*}"
-                sc_rest="${sc_rest#*"$TAB"}"
-                if [ "$sc_kind" = probe ]; then
-                    sc_url="${sc_rest%%"$TAB"*}"
-                    sc_ext="${sc_rest#*"$TAB"}"
-                    sc_path="$CACHE_DIR/pictures/$(string_digest "$sc_url").$sc_ext"
-                else
-                    sc_path="$sc_rest"
-                fi
-                if [ -f "$sc_path" ]; then
-                    printf 'cached\t%s\t%s\t%s\n' "$sc_name" "$sc_what" "$sc_path"
-                fi
-                ;;
-            *) printf '%s\n' "$sc_line" ;;
-        esac
-    done
+    sc_probes="$CACHE_DIR/.probes.$$"
+    : > "$sc_probes"
+    awk -F "$TAB" -v OFS="$TAB" -v probes="$sc_probes" '
+        $1 == "probe" { print $2, $3, $4, $5 > probes; next }
+        $1 == "check" {
+            if ((getline line < $4) >= 0) print "cached", $2, $3, $4
+            close($4)
+            next
+        }
+        { print }'
+    while IFS="$TAB" read -r sc_name sc_what sc_url sc_ext; do
+        sc_path="$CACHE_DIR/pictures/$(string_digest "$sc_url").$sc_ext"
+        [ ! -f "$sc_path" ] || printf 'cached\t%s\t%s\t%s\n' "$sc_name" "$sc_what" "$sc_path"
+    done < "$sc_probes"
+    rm -f "$sc_probes"
     return 0
 }
 
@@ -4511,6 +4701,8 @@ PLAN_TSV=0
 PLAN_UNAVAILABLE=""
 # The why of an npm item pinned to latest, which update asks its source about.
 PLAN_LATEST="follows latest"
+# The why of an item the store installed itself whose row is a package now.
+PLAN_MOVED="a Termux package now"
 
 plan_add() {
     PLAN="$PLAN${PLAN:+$NL}$1$TAB$2$TAB${3:--}$TAB${4:--}$TAB${5:--}$TAB${6:--}"
@@ -4570,6 +4762,7 @@ plan_build() {
     PLAN=""
     PLAN_VERB="$pb_verb"
     PLAN_UNAVAILABLE=""
+    pb_load
     case "$pb_verb" in
         install) plan_build_install "$@" ;;
         update) plan_build_update "$@" ;;
@@ -4605,7 +4798,7 @@ plan_build_install() {
             pb_row "$bi_n"
             case "$prw_flags" in *r*) err "$bi_n was retired"; return 1 ;; esac
             bi_closure="$bi_closure $bi_n"
-            for bi_d in $(commas "$prw_deps"); do
+            for bi_d in $prw_need; do
                 in_list "$bi_names" "$bi_d" || map_get "$bi_parent" "$bi_d" || bi_parent="$bi_parent$bi_d=$bi_n "
                 bi_next="$bi_next $bi_d"
             done
@@ -4632,7 +4825,7 @@ plan_build_install() {
             continue
         fi
         [ "$prw_kind" != bundle ] || continue
-        for bi_d in $(commas "$prw_deps"); do
+        for bi_d in $prw_need; do
             if map_get "$bi_un" "$bi_d"; then
                 bi_un="$bi_un$bi_n=$bi_d "
                 break
@@ -4674,8 +4867,8 @@ plan_build_install() {
 # The update decisions: holds, retired items, versions, npm's latest. With no
 # names, everything installed; a held item only when it is named. Then an
 # install row for anything the list now says one of them needs that is not
-# here yet. PLAN_CHECK asks npm's registry about latest (unless PLAN_OFFLINE)
-# instead of planning to fetch it; PLAN_TSV keeps the remarks off stdout.
+# here yet. PLAN_CHECK asks npm's registry about latest instead of planning to
+# fetch it, or with PLAN_OFFLINE goes by what it last said; PLAN_TSV keeps the remarks off stdout.
 plan_build_update() {
     bu_explicit=1
     bu_names=""
@@ -4686,15 +4879,49 @@ plan_build_update() {
         bu_explicit=0
         bu_names=$(installed_names | tr '\n' ' ')
     fi
+    # What is installed, in one read (the map ST): kind|version|by, a - for an
+    # empty one.
+    for bu_n in ${ST_NAMES:-}; do
+        kv_set ST "$bu_n" ""
+    done
+    ST_NAMES=""
+    bu_state=""
+    [ ! -f "$STATE" ] || bu_state=$(awk -F "$TAB" '
+        function dash(v) { return (v == "") ? "-" : v }
+        /^#/ || NF == 0 { next }
+        { print $1 "=" dash($2) "|" dash($3) "|" dash($11) }' "$STATE")
+    while IFS= read -r bu_n; do
+        [ -n "$bu_n" ] || continue
+        ST_NAMES="$ST_NAMES ${bu_n%%=*}"
+        kv_set ST "${bu_n%%=*}" "${bu_n#*=}"
+    done <<EOF
+$bu_state
+EOF
+    # The items the registry is asked about, all at once and before the rest.
+    if [ "$PLAN_CHECK" = 1 ] && [ "$PLAN_OFFLINE" = 0 ]; then
+        bu_ask=""
+        for bu_n in $bu_names; do
+            kv_get ST "$bu_n" || continue
+            [ "$bu_explicit" = 1 ] || ! is_held "$bu_n" || continue
+            pb_row "$bu_n"
+            case "$prw_kind:$prw_ver:$prw_flags" in
+                *:*r*) ;;
+                npm-musl:latest:*|npm-android:latest:*) bu_ask="$bu_ask $bu_n" ;;
+            esac
+        done
+        [ -z "$bu_ask" ] || npm_ask_latest "$bu_ask"
+    fi
     bu_set=""
-    # Each planned name's action|version|why-code.
-    bu_rows=" "
+    # The map BU: each planned name's action|version|why-code.
     bu_retire=""
     for bu_n in $bu_names; do
-        if ! is_installed "$bu_n"; then
+        if ! kv_get ST "$bu_n"; then
             [ "$PLAN_TSV" = 1 ] || say "$bu_n is not installed"
             continue
         fi
+        bu_was="${mg_v%%"|"*}"
+        bu_have="${mg_v#*"|"}"
+        bu_have="${bu_have%%"|"*}"
         pb_row "$bu_n"
         if [ "$prw_kind" = "-" ]; then
             [ "$PLAN_TSV" = 1 ] || say "$bu_n is no longer in the list"
@@ -4704,27 +4931,31 @@ plan_build_update() {
             *r*) bu_retire="$bu_retire $bu_n"; continue ;;
         esac
         if [ "$bu_explicit" = 0 ] && is_held "$bu_n"; then
-            [ "$PLAN_TSV" = 1 ] || say "$bu_n is held at $(installed_version "$bu_n"); 'tlstore unhold $bu_n' lets it update"
+            [ "$PLAN_TSV" = 1 ] || say "$bu_n is held at $bu_have; 'tlstore unhold $bu_n' lets it update"
             continue
         fi
-        bu_have=$(installed_version "$bu_n")
         bu_act=skip
         bu_ver="$prw_ver"
         bu_code=-
         case "$prw_kind" in
-            pkg) bu_act=install; bu_code=pkg ;;
+            pkg)
+                bu_act=install
+                bu_code=pkg
+                ! moved_to_pkg "$bu_was" || bu_code=moved
+                ;;
             bundle|fisher) ;;
             npm-musl|npm-android)
                 # An item pinned to latest is whatever its source says today.
                 # A check asks the registry which version that is and plans it
                 # only when it differs from what is here; offline, or when the
-                # registry cannot be reached, it is left for the update itself.
+                # registry cannot be reached, it goes by the last answer, and
+                # with none yet it is left for the update itself.
                 if [ "$prw_ver" = latest ]; then
                     bu_code=latest
                     if [ "$PLAN_CHECK" = 0 ]; then
                         bu_act=install
-                    elif [ "$PLAN_OFFLINE" = 0 ]; then
-                        bu_now=$(npm_latest_version "$(field "$(row "$bu_n")" 5)")
+                    else
+                        bu_now=$(npm_remembered "$(field "$(row "$bu_n")" 5)")
                         if [ -n "$bu_now" ] && [ "$bu_now" != "$bu_have" ]; then
                             bu_act=install
                             bu_ver="$bu_now"
@@ -4737,7 +4968,7 @@ plan_build_update() {
             *) [ "$prw_ver" = "$bu_have" ] || bu_act=install ;;
         esac
         bu_set="$bu_set $bu_n"
-        bu_rows="$bu_rows$bu_n=$bu_act|$bu_ver|$bu_code "
+        kv_set BU "$bu_n" "$bu_act|$bu_ver|$bu_code"
     done
 
     # What the list now says these need that is not here yet.
@@ -4748,10 +4979,10 @@ plan_build_update() {
         bu_next=""
         for bu_n in $bu_todo; do
             pb_row "$bu_n"
-            for bu_d in $(commas "$prw_deps"); do
+            for bu_d in $prw_need; do
                 in_list "$bu_set" "$bu_d" && continue
                 in_list "$bu_new" "$bu_d" && continue
-                is_installed "$bu_d" && continue
+                kv_get ST "$bu_d" && continue
                 bu_new="$bu_new $bu_d"
                 bu_parent="$bu_parent$bu_d=$bu_n "
                 bu_next="$bu_next $bu_d"
@@ -4773,7 +5004,7 @@ plan_build_update() {
             -:*|*:*r*) bu_un="$bu_un$bu_n=- "; continue ;;
         esac
         [ "$prw_kind" != bundle ] || continue
-        for bu_d in $(commas "$prw_deps"); do
+        for bu_d in $prw_need; do
             if map_get "$bu_un" "$bu_d"; then
                 bu_un="$bu_un$bu_n=$bu_d "
                 break
@@ -4800,7 +5031,7 @@ plan_build_update() {
             fi
             continue
         fi
-        map_get "$bu_rows" "$bu_n"
+        kv_get BU "$bu_n"
         bu_act="${mg_v%%"|"*}"
         bu_rest="${mg_v#*"|"}"
         bu_ver="${bu_rest%%"|"*}"
@@ -4808,16 +5039,20 @@ plan_build_update() {
         case "$bu_code" in
             latest) bu_why="$PLAN_LATEST" ;;
             pkg) bu_why="the package manager checks it" ;;
+            moved) bu_why="$PLAN_MOVED" ;;
             *) bu_why="-" ;;
         esac
-        bu_by=$(state_by "$bu_n")
+        kv_get ST "$bu_n"
+        bu_by="${mg_v##*"|"}"
         pb_row "$bu_n"
-        plan_add "$bu_n" "$bu_act" "$prw_kind" "$bu_ver" "${bu_by:--}" "$bu_why"
+        plan_add "$bu_n" "$bu_act" "$prw_kind" "$bu_ver" "$bu_by" "$bu_why"
     done
     for bu_n in $bu_retire; do
-        bu_by=$(state_by "$bu_n")
+        kv_get ST "$bu_n"
+        bu_by="${mg_v##*"|"}"
+        bu_have="${mg_v#*"|"}"
         pb_row "$bu_n"
-        plan_add "$bu_n" retire "$prw_kind" "$(installed_version "$bu_n")" "${bu_by:--}" retired
+        plan_add "$bu_n" retire "$prw_kind" "${bu_have%%"|"*}" "$bu_by" retired
     done
     return 0
 }
@@ -5038,7 +5273,15 @@ plan_show_update() {
         IFS="$sp_ifs"
         plan_split "$sp_line"
         case "$ps_action:$ps_kind" in
-            install:pkg) ! is_installed "$ps_name" || sp_pkgs=1 ;;
+            install:pkg)
+                if [ "$ps_why" = "$PLAN_MOVED" ]; then
+                    sp_any=1
+                    sp_pend=1
+                    say "$ps_name is $PLAN_MOVED; upgrade installs that in place of $(installed_version "$ps_name")"
+                elif is_installed "$ps_name"; then
+                    sp_pkgs=1
+                fi
+                ;;
             install:*)
                 if [ "$ps_why" = "$PLAN_LATEST" ]; then
                     sp_any=1
@@ -5112,6 +5355,11 @@ plan_tsv() {
         IFS="$pt_ifs"
         plan_split "$pt_line"
         [ "$ps_action" = install ] || continue
+        # It is not a version that is newer, so this says what it becomes.
+        if [ "$ps_why" = "$PLAN_MOVED" ]; then
+            printf '%s\t%s\t%s\t%s\n' "$ps_name" "$(installed_version "$ps_name")" "Termux package" package
+            continue
+        fi
         [ "$ps_kind" != pkg ] || continue
         [ "$ps_why" != "$PLAN_LATEST" ] || continue
         is_installed "$ps_name" || continue
@@ -5155,7 +5403,7 @@ plan_pkg_list() {
             in_list "$1" "$pl_n" && continue
             pb_row "$pl_n"
             pl_skip=0
-            for pl_d in $(commas "$prw_deps"); do
+            for pl_d in $prw_need; do
                 in_list "$1" "$pl_d" && pl_skip=1
             done
             [ "$pl_skip" = 0 ] || continue
@@ -5180,7 +5428,8 @@ plan_pkg_list() {
 # plan_packages — the plan's call to the package manager, for every package
 # its pkg rows need and every build= tool that is missing. On pacman that is
 # one -Sy, so the lists are synced once; on apt an update upgrades with
-# --only-upgrade, so build tools there are a second call. A repo=1 package
+# --only-upgrade, so what is not here yet (build tools, a package an item
+# newly needs) is a second call there. A repo=1 package
 # that is not here yet (it adds a package source; Revision 15) goes first, in
 # a call of its own, and the lists are read again (pkg_refresh) before the
 # rest, which may come from that source; when that fails, what needs it is
@@ -5229,8 +5478,15 @@ plan_packages() {
     elif have pacman; then
         pm_run pacman -Sy --needed --noconfirm $pp_missing $pp_pkgs || pp_rc=1
     elif [ "$PLAN_VERB" = update ] && have apt; then
-        [ -z "$pp_pkgs" ] || upgrade_pkg $pp_pkgs || pp_rc=1
-        [ -z "$pp_missing" ] || install_pkg $pp_missing || pp_rc=1
+        # --only-upgrade passes by a package that is not here yet: one a new
+        # part brings, or an item that has become a package.
+        pp_here=""
+        pp_new=""
+        for pp_p in $pp_pkgs; do
+            if pkg_present "$pp_p"; then pp_here="$pp_here $pp_p"; else pp_new="$pp_new $pp_p"; fi
+        done
+        [ -z "$pp_here" ] || upgrade_pkg $pp_here || pp_rc=1
+        [ -z "$pp_new$pp_missing" ] || install_pkg $pp_missing $pp_new || pp_rc=1
     else
         install_pkg $pp_missing $pp_pkgs || pp_rc=1
     fi
@@ -5437,7 +5693,7 @@ plan_fetch() {
         pf_kind="$ps_kind"
         pb_row "$pf_n"
         pf_skip=0
-        for pf_d in $(commas "$prw_deps"); do
+        for pf_d in $prw_need; do
             if in_list "$pf_doomed" "$pf_d"; then
                 pf_skip=1
                 break
@@ -5566,7 +5822,7 @@ plan_apply_install() {
     fi
     pb_row "$pa_n"
     pa_reason=""
-    for pa_d in $(commas "$prw_deps"); do
+    for pa_d in $prw_need; do
         if in_list "$pa_bad" "$pa_d"; then
             pa_reason="needs $pa_d, which did not install"
             break
@@ -6000,6 +6256,10 @@ cmd_rollback() {
     fi
     if ! load_item "$rb_name"; then
         err "$rb_name is not available on this device"
+        return 1
+    fi
+    if [ "$it_kind" = pkg ]; then
+        err "$rb_name is a Termux package now, so tlstore cannot go back a version"
         return 1
     fi
     if [ "$DRY_RUN" = 1 ]; then

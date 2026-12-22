@@ -1,4 +1,7 @@
-# npm items: how opencode, Claude Code and codex are shipped
+# npm items: how opencode and Claude Code (and codex on io.vaj.tl) are shipped
+
+On `com.termux`, codex is Termux's own package and not an npm item (ADR 0008); what this page says
+of codex is about its `io.vaj.tl` row.
 
 opencode, Claude Code and codex are not built in this repository and are not release assets. Each
 is an npm package that the engine downloads from the npm registry, **on the phone**, when someone
@@ -130,8 +133,9 @@ uses one to switch off its update check.
 
 - **New opencode version.** For a `latest` row, `tlstore upgrade` (and the update check behind the
   store UI's badge) asks the registry what `latest` points at now and plans an install only when
-  that differs from the installed `version`. Offline or with npm unreachable, the item is left
-  alone. Nothing in this repository changes when opencode publishes a release.
+  that differs from the installed `version`. The answer is kept in
+  `~/.cache/tlstore/npm-latest.tsv` (from tlstore 0.30), so the store shows a waiting update as soon
+  as it opens; offline or with npm unreachable, the last answer stands. Nothing in this repository changes when opencode publishes a release.
 - **Rebuilt loader or libraries.** The copies in opencode's directory are taken at unpack time.
   From tlstore 0.17, an install or update that finds opencode already current still compares
   each copy with the installed part, and replaces any that differ. The replacement is renamed

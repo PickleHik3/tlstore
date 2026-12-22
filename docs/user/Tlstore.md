@@ -30,7 +30,7 @@ Ten items, and each one brings whatever it needs along with it.
 | --- | --- |
 | `btop` | A resource monitor with the whole phone in view — every process, disk and network interface — run as the shell user through Shizuku. Launcher only. |
 | `claude-code` | [Claude Code](https://claude.com/claude-code), Anthropic's coding agent for the terminal. About 200 MB. |
-| `codex` | [Codex](https://github.com/openai/codex), OpenAI's coding agent for the terminal, as built for Android by [codex-termux](https://github.com/DioNanos/codex-termux). About 275 MB. |
+| `codex` | [Codex](https://github.com/openai/codex), OpenAI's coding agent for the terminal, from Termux's own package. About 370 MB. |
 | `dawn` | A writing pad for the terminal: your markdown takes shape as you type, headings and all. |
 | `fastfetch` | System information beside an animated logo. It brings the layout; drop any GIF of yours at `~/Pictures/gif/skel.gif` and it plays there, otherwise you get text. |
 | `fish-shell` | The fish shell with the launcher's setup: a Pure-style prompt with icons in your wallpaper's colours, `eza`, `zoxide`, and the plugins below. |
@@ -320,11 +320,14 @@ claude
 
 ## Codex
 
-`tlstore install codex` installs Codex, OpenAI's coding agent for the terminal. OpenAI's own Linux
-build cannot reach the network on Android, so this is the Android build from
-[codex-termux](https://github.com/DioNanos/codex-termux), Davide A. Guglielmi's port; the credit for
-making it run on a phone is theirs. It is about 275 MB, downloaded from npm. Its own update check is
-switched off — `tlstore upgrade` is how it gets new versions. Once it is installed, sign in with:
+`tlstore install codex` installs Codex, OpenAI's coding agent for the terminal. It is Termux's own
+`codex` package, about 370 MB. Its own update check is switched off — `tlstore upgrade` (or
+`pkg upgrade`) is how it gets new versions; the store does not say when one is out. If you installed
+Codex from the store before it became a Termux package, the store shows that as an update: it
+installs the package and takes its old copy away. Your sign-in and settings in `~/.codex` stay. In
+the io.vaj.tl edition, whose packages do not include it yet, it is the last build of
+[codex-termux](https://github.com/DioNanos/codex-termux), Davide A. Guglielmi's port, 0.163.0. Once
+it is installed, sign in with:
 
 ```sh
 codex
@@ -433,8 +436,8 @@ build them from upstream source — with whatever patches are applied — live i
 under `recipes/cross` and `recipes/termux`; run one
 yourself to reproduce a binary and compare it against what tlstore installed.
 
-Everything else in the store is unmodified: `claude-code`, `opencode` and `codex` (the codex-termux package) come straight from npm,
-and the packages behind `fish-shell` (`fish`, `eza`, `zoxide`) come straight from Termux's
+Everything else in the store is unmodified: `claude-code` and `opencode` come straight from npm,
+and `codex` and the packages behind `fish-shell` (`fish`, `eza`, `zoxide`) come straight from Termux's
 own package repository.
 
 ## For maintainers
