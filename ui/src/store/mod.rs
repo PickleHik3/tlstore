@@ -596,7 +596,8 @@ pub struct Store {
     /// The snapshot on its way was asked for by a refresh: failed fetches may be tried again
     /// and the prefetch runs again.
     snapshot_for_refresh: bool,
-    /// The refresh's own answer (online, `latest` resolved), laid over the snapshot it asked for.
+    /// The refresh's own answer (online, `latest` resolved), laid over every snapshot after it
+    /// (its own, and the self check's when that lands later) until a job changes what is here.
     refreshed_updates: Option<Vec<data::Update>>,
     /// The prefetch has been started for this catalog.
     prefetched: bool,
@@ -768,8 +769,8 @@ impl Store {
         }
         self.channels = snap.channels.clone();
         self.cat.apply(snap);
-        if let Some(u) = self.refreshed_updates.take() {
-            self.cat.updates = u;
+        if let Some(u) = &self.refreshed_updates {
+            self.cat.updates = u.clone();
         }
         if !self.prefetched || for_refresh {
             self.start_prefetch();
@@ -925,6 +926,7 @@ impl Store {
             }
             return;
         }
+        self.refreshed_updates = None;
         self.take_snapshot();
         let Some(job) = &self.job else { return };
         let lines = job.summary();
@@ -1048,7 +1050,12 @@ impl Store {
             TaskKind::Refresh => {
                 self.refreshing = false;
                 if code == 0 {
-                    self.refreshed_updates = Some(parse_updates(&lines.join("\n")));
+                    // Shown at once: the snapshot that follows can take seconds on a phone.
+                    let updates = parse_updates(&lines.join("\n"));
+                    if !self.cat.loading {
+                        self.cat.updates = updates.clone();
+                    }
+                    self.refreshed_updates = Some(updates);
                 }
                 self.snapshot_for_refresh = true;
                 self.take_snapshot();
@@ -1346,6 +1353,8 @@ impl Store {
             (None, Some(i)) => i.installed.clone().unwrap_or_else(|| i.version.clone()),
             _ => String::new(),
         };
+        // A Termux package or a bundle has no version of its own in the list.
+        let version = if version == "-" { String::new() } else { version };
         let state = state
             .map(str::to_string)
             .or_else(|| item.as_ref().and_then(|i| i.installed.as_ref()).map(|_| "installed".to_string()));

@@ -15,7 +15,7 @@ use tlstore_ui::render::{Frame, HitMap, Renderer, Sym, Underline};
 use tlstore_ui::store::motion::Timeline;
 use tlstore_ui::store::proc::Env;
 use tlstore_ui::store::scene::{El, Motion, NavKind, Phase, Scene};
-use tlstore_ui::store::{Exit, Router, GH_NOTICE};
+use tlstore_ui::store::{SelfUpdate, Exit, Router, GH_NOTICE};
 use tlstore_ui::term::{self, Caps, Event, Key, Mouse, MouseKind, Size};
 
 static N: AtomicU32 = AtomicU32::new(0);
@@ -78,6 +78,9 @@ struct Opts {
     hold: bool,
     /// `fail-<name>` is there from the start: the stub refuses that item.
     fail: Option<&'static str>,
+    /// The snapshot knows of no update, the check for them is held (`hold-check`), and this is
+    /// what it will say.
+    checking: Option<&'static str>,
 }
 
 impl Default for Opts {
@@ -96,6 +99,7 @@ impl Default for Opts {
             self_updated: None,
             hold: false,
             fail: None,
+            checking: None,
         }
     }
 }
@@ -124,6 +128,12 @@ impl H {
         }
         if let Some(n) = o.fail {
             std::fs::write(dir.join(format!("fail-{n}")), "").unwrap();
+        }
+        if let Some(found) = o.checking {
+            std::fs::write(dir.join("updates.tsv"), "").unwrap();
+            std::fs::write(dir.join("updates-online.tsv"), found).unwrap();
+            std::fs::write(dir.join("hold-check"), "").unwrap();
+            std::fs::write(dir.join("hold-self-check"), "").unwrap();
         }
         let bin = dir.join("bin");
         let gh = if o.gh == Gh::Missing { dir.join("bin/no-such-gh") } else { bin.join("gh") };
@@ -236,7 +246,11 @@ impl H {
     /// assets arrive one after another). A running job is left alone.
     fn settle(&mut self) {
         let held = self.dir.join("hold").exists();
+        let checking = self.dir.join("hold-check").exists();
         let done = move |r: &Router| {
+            if checking {
+                return !r.st.cat.items.is_empty();
+            }
             let waiting_on_hold = held && r.st.job.as_ref().is_some_and(|j| j.running() && !j.cancelled);
             !r.st.tasks_pending() && (waiting_on_hold || !r.st.job_running())
         };
@@ -439,6 +453,42 @@ fn header_follows_the_cursor_and_shows_the_facts() {
     assert!(!calls.contains("list --tsv") && !calls.contains("info --tsv"), "one snapshot, no per-item calls: {calls}");
     assert!(calls.lines().any(|l| l == "update --check --tsv"), "background refresh: {calls}");
     assert!(calls.lines().any(|l| l == "prefetch"), "the prefetch runs once the snapshot is in: {calls}");
+}
+
+#[test]
+fn the_masthead_says_that_updates_are_being_checked() {
+    let found = "kitten\t0.48.2\t0.49\t\n";
+    let mut h = H::new(53, 26, Opts { checking: Some(found), ..Opts::default() });
+    assert!(h.row(0).trim_end().ends_with("checking for updates…"), "{}", h.text);
+    assert!(h.row(1).trim_end().ends_with("7 items · 3 installed"), "{}", h.text);
+    // The answer shows as soon as it is there: the snapshot after it is still on its way.
+    std::fs::write(h.dir.join("hold-snapshot"), "").unwrap();
+    std::fs::remove_file(h.dir.join("hold-check")).unwrap();
+    h.pump(|r| !r.st.refreshing);
+    assert!(h.row(0).trim_end().ends_with("↑ 1 update"), "{}", h.text);
+    assert!(h.r().st.tasks_pending(), "the snapshot is still held");
+    // The store's own check lands meanwhile and asks for a snapshot too. Both snapshots are
+    // offline and know of none; the check's answer stays.
+    std::fs::remove_file(h.dir.join("hold-self-check")).unwrap();
+    h.pump(|r| r.st.self_update != SelfUpdate::Checking);
+    std::fs::remove_file(h.dir.join("hold-snapshot")).unwrap();
+    h.settle();
+    assert!(h.row(0).trim_end().ends_with("↑ 1 update"), "{}", h.text);
+}
+
+#[test]
+fn a_check_that_finds_nothing_leaves_the_counts() {
+    let mut h = H::new(40, 24, Opts { checking: Some(""), ..Opts::default() });
+    assert!(h.row(0).trim_end().ends_with("checking…"), "the short form where it is narrow: {}", h.text);
+    std::fs::remove_file(h.dir.join("hold-check")).unwrap();
+    std::fs::remove_file(h.dir.join("hold-self-check")).unwrap();
+    h.settle();
+    assert!(!h.has("checking"), "{}", h.text);
+    let mut h = H::new(53, 26, Opts { checking: Some(""), ..Opts::default() });
+    std::fs::remove_file(h.dir.join("hold-check")).unwrap();
+    std::fs::remove_file(h.dir.join("hold-self-check")).unwrap();
+    h.settle();
+    assert!(h.row(0).trim_end().ends_with("7 items · 3 installed"), "{}", h.text);
 }
 
 #[test]

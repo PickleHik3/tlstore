@@ -44,7 +44,13 @@ case "$cmd" in
         ;;
     update)
         case " $* " in
-            *" --check "*) cat "$d/updates.tsv"; exit 0 ;;
+            *" --check "*)
+                # hold-check: the answer waits while the file is there. updates-online.tsv:
+                # what this check finds when it is not what the snapshot says.
+                while [ -f "$d/hold-check" ]; do sleep 0.05; done
+                if [ -f "$d/updates-online.tsv" ]; then cat "$d/updates-online.tsv"; else cat "$d/updates.tsv"; fi
+                exit 0
+                ;;
         esac
         ;;
     self-update)
@@ -53,6 +59,7 @@ case "$cmd" in
         # (hold: sleeps mid-download like any job; fail-tlstore: a refused program).
         case " $* " in
             *" --check "*)
+                while [ -f "$d/hold-self-check" ]; do sleep 0.05; done
                 if [ -f "$d/self-update" ]; then
                     printf 'self\t0.6\t0.7\t1\n'
                 else

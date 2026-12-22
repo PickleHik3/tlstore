@@ -306,8 +306,8 @@ in their place (`docs/SPEC.md`, Revision 12):
   checking the package exists for x64 (`npm view <package> cpu`) and that the executable sits at
   the same path inside it. claude-code and opencode have one. An npm-musl item is offered only
   while the musl loader (and its `musl-libs`) are there for the processor too.
-- **codex** has none: `@mmmbuto/codex-cli-termux` is published for `cpu: arm64` only, so it stays
-  hidden on x86_64 until an x64 build of it exists.
+- **codex** needs none: on `com.termux` it is Termux's own package, which exists for both
+  processors. Its `io.vaj.tl` row is the arm64-only npm port (ADR 0008).
 - **io.vaj.tl rows** are aarch64 only, like the edition itself.
 
 ## An app that is a whole directory (archive)

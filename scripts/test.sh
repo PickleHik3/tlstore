@@ -883,6 +883,15 @@ run_suite() {
     }
     rm -f "$PSTATE"
 
+    # The plan reads the catalog once however many items are here: a phone starts programs slowly,
+    # and a lookup per item made the store's check take most of a minute.
+    for kn in hello fakebin claude-code musl-loader droid kit fishkit twin; do st_put "$kn" file 1 auto; done
+    tl_fn 'need_catalog; n=0; rows() { echo x >> "$HOME/rows.log"; command awk 1 "$CATALOG"; }
+        PLAN_CHECK=1; PLAN_OFFLINE=1; plan_build update'
+    got="$(wc -l < "$TESTHOME/rows.log")"
+    if [ "$got" -le 4 ]; then pass; else fail "plan: update does not read the catalog again for every item" "$got reads"; fi
+    rm -f "$PSTATE" "$TESTHOME/rows.log"
+
     plan_rows 'plan_build install fishkit'
     expect_out "plan: an install plan builds" "^rc=0$"
     expect_out "plan: a part comes in for its bundle" "^fishfn${T}install${T}file${T}1${T}auto${T}part of fishkit$"
@@ -2069,6 +2078,115 @@ y
     tl update --check --tsv
     expect_no_out "an unreachable registry names nothing" $'^claude-code\t'
     mv "$FX/registry-gone" "$FX/registry"
+
+    # What the registry last said is remembered: the store shows it before the next check is
+    # done, and still when it cannot be reached.
+    NPM_FILE="$TESTHOME/.cache/tlstore/npm-latest.tsv"
+    expect_out_file() { OUT="$(cat "$2" 2>/dev/null)"; expect_out "$1" "$3"; }
+    expect_out_file "what the registry said is kept by package" "$NPM_FILE" $'^demo-cli\t1.0.0$'
+    cp "$FX/registry/demo-cli/latest" "$FX/registry-demo-cli-latest.bak"
+    sed 's/"version":"1.0.0"/"version":"1.1.0"/' "$FX/registry-demo-cli-latest.bak" > "$FX/registry/demo-cli/latest"
+    tl_stdout snapshot --tsv
+    expect_no_out "a snapshot before the check knows no newer npm version" $'^update\tclaude-code\t'
+    tl update --check --tsv
+    expect_out_file "a newer answer replaces the older one" "$NPM_FILE" $'^demo-cli\t1.1.0$'
+    expect_no_out "and is the only one for it" $'^demo-cli\t1.0.0$'
+    tl_stdout snapshot --tsv
+    expect_out "a snapshot after it lists the npm update" $'^update\tclaude-code\t1.0.0\t1.1.0\tlatest$'
+    mv "$FX/registry" "$FX/registry-gone"
+    tl update --check --tsv
+    expect_out "an unreachable registry leaves the last answer standing" $'^claude-code\t1.0.0\t1.1.0\tlatest$'
+    tl update --check --tsv --offline
+    expect_out "so does --offline" $'^claude-code\t1.0.0\t1.1.0\tlatest$'
+    mv "$FX/registry-gone" "$FX/registry"
+    tl hold claude-code
+    tl_stdout snapshot --tsv
+    expect_no_out "a held npm item has no update line" $'^update\tclaude-code\t'
+    tl unhold claude-code
+    # An install learns the version as well: here the registry is back at the one installed.
+    mv "$FX/registry-demo-cli-latest.bak" "$FX/registry/demo-cli/latest"
+    tl upgrade claude-code -y
+    expect_out_file "an upgrade keeps what it was told" "$NPM_FILE" $'^demo-cli\t1.0.0$'
+    tl_stdout snapshot --tsv
+    expect_no_out "and nothing waits after it" $'^update\tclaude-code\t'
+    if ls -d "$TESTHOME/.cache/tlstore"/npm.* >/dev/null 2>&1; then fail "the check leaves no scratch directory"; else pass; fi
+
+    # An item the store installed itself whose row is a Termux package now (codex): offered as an
+    # update, and the package takes the place of the store's copy, which would shadow it on PATH.
+    MV_CAT="$TESTHOME/.local/share/tlstore/catalog.tsv"
+    MV_LIB="$TESTHOME/.local/lib/droid"
+    MV_BIN="$TESTHOME/.local/bin/droid"
+    PATCHELF_KNOB=false
+    tl install droid -y
+    expect_file "before the move the store's own command is there" "$MV_BIN"
+    cp "$MV_CAT" "$ROOT/catalog.unmoved"
+    awk -F'\t' -v OFS='\t' '$1 == "droid" { $2 = "pkg"; $3 = "-"; $5 = "demo-one"; $9 = "-" } { print }' \
+        "$ROOT/catalog.unmoved" > "$MV_CAT"
+    tl update --check --tsv --offline
+    expect_out "an item that became a package is an update" $'^droid\t3.0.0\tpackage\tpackage$'
+    tl_stdout snapshot --tsv
+    expect_out "and in the snapshot" $'^update\tdroid\t3.0.0\tpackage\tpackage$'
+    tl update --check --offline
+    expect_out "and said in words" "droid is a Termux package now; upgrade installs that in place of 3.0.0"
+    tl rollback droid -y
+    expect_status "rollback refuses it" 1
+    expect_file "and leaves the store's copy alone" "$MV_BIN"
+    touch "$ROOT/pacman-fails"
+    tl upgrade droid -y
+    expect_file "a package that does not install leaves the old command" "$MV_BIN"
+    expect_file "and its directory" "$MV_LIB/bin/droid.bin"
+    rm -f "$ROOT/pacman-fails"
+    # The package may be there already: installing by name still takes the old copy away.
+    cp -r "$TESTHOME/.local/share/tlstore/installed.tsv" "$ROOT/state.unmoved"
+    cp -r "$MV_LIB" "$ROOT/lib.unmoved"; cp "$MV_BIN" "$ROOT/bin.unmoved"
+    for mv_verb in upgrade install; do
+        cp "$ROOT/state.unmoved" "$TESTHOME/.local/share/tlstore/installed.tsv"
+        rm -rf "$MV_LIB"; cp -r "$ROOT/lib.unmoved" "$MV_LIB"; cp "$ROOT/bin.unmoved" "$MV_BIN"
+        : > "$ROOT/pkg.log"
+        tl "$mv_verb" droid -y
+        expect_status "$mv_verb moves it to the package" 0
+        if grep -q -- '^-Sy .*demo-one' "$ROOT/pkg.log"; then pass; else fail "$mv_verb asks the package manager for it" "$(cat "$ROOT/pkg.log")"; fi
+        expect_no_file "$mv_verb: the old command no longer shadows it" "$MV_BIN"
+        expect_no_file "$mv_verb: and its directory is gone" "$MV_LIB"
+        if awk -F'\t' '$1=="droid" { exit ($2=="pkg" && $5=="" && $8=="" && $9=="") ? 0 : 1 }' "$TESTHOME/.local/share/tlstore/installed.tsv"; then pass; else fail "$mv_verb: the state row is a package's, with nothing to go back to" "$(grep '^droid' "$TESTHOME/.local/share/tlstore/installed.tsv")"; fi
+    done
+    tl_stdout snapshot --tsv
+    expect_no_out "and it is no longer an update" $'^update\tdroid\t'
+    # tlstore 0.29 with this list installed the package, recorded the row as one and left its own
+    # copy running in front of it: that is found again, by any way in.
+    for mv_verb in update snapshot upgrade install remove; do
+        awk -F'\t' -v OFS='\t' '$1 == "droid" { $8 = $3; $9 = $6; $2 = "pkg"; $3 = "-"; $5 = ""; $6 = "demo-one"; $7 = "-" } { print }' \
+            "$ROOT/state.unmoved" > "$TESTHOME/.local/share/tlstore/installed.tsv"
+        rm -rf "$MV_LIB"; cp -r "$ROOT/lib.unmoved" "$MV_LIB"; cp "$ROOT/bin.unmoved" "$MV_BIN"
+        case "$mv_verb" in
+            update)
+                tl update --check --tsv --offline
+                expect_out "a copy an older tlstore left in front of the package is an update" $'^droid\t3.0.0\tpackage\tpackage$'
+                ;;
+            snapshot)
+                tl_stdout snapshot --tsv
+                expect_out "and one in the snapshot" $'^update\tdroid\t3.0.0\tpackage\tpackage$'
+                ;;
+            *)
+                tl "$mv_verb" droid -y
+                expect_status "$mv_verb with such a copy" 0
+                # remove puts back a file of yours from before the store's, so it may be there.
+                if grep -q 'written by termux-launcher' "$MV_BIN" 2>/dev/null; then fail "$mv_verb takes its command away" "$(cat "$MV_BIN")"; else pass; fi
+                [ "$mv_verb" != remove ] || expect_out "remove says the package is still there" "Termux's own droid package stays installed"
+                expect_no_file "$mv_verb takes its directory away" "$MV_LIB"
+                ;;
+        esac
+    done
+    # A command of the user's own by that name is not tlstore's to take.
+    awk -F'\t' -v OFS='\t' '$1 == "droid" { $8 = $3; $9 = $6; $2 = "pkg"; $3 = "-"; $5 = ""; $6 = "demo-one"; $7 = "-" } { print }' \
+        "$ROOT/state.unmoved" > "$TESTHOME/.local/share/tlstore/installed.tsv"
+    cp -r "$ROOT/lib.unmoved" "$MV_LIB"; printf '#!/bin/sh\necho mine\n' > "$MV_BIN"
+    tl upgrade droid -y
+    expect_file "your own command by that name stays" "$MV_BIN"
+    rm -rf "$MV_LIB" "$MV_BIN"
+    tl remove droid -y
+    cp "$ROOT/catalog.unmoved" "$MV_CAT"
+    rm -rf "$ROOT/lib.unmoved" "$ROOT/bin.unmoved" "$ROOT/state.unmoved" "$ROOT/catalog.unmoved"
 
     # --- tlstore snapshot: the whole store in one run, kept while nothing moves ---
     T=$'\t'

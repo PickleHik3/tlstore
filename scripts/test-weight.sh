@@ -156,6 +156,7 @@ write_catalog() {
         printf 'electron42\tpkg\t-\t*\telectron42\t-\t-\tx11-repo\thidden=1\tTermux'"'"'s Electron.\t%s\n' "$R5_NONE"
         printf 'newheavy\tpkg\t-\t*\tnewheavy\t-\t-\t-\thidden=1\tA part a later list adds.\t%s\n' "$R5_NONE"
         printf 'small\tpkg\t-\t*\tsmallpkg\t-\t-\t-\t-\tA small package.\t%s\n' "$R5_NONE"
+        printf 'heavypkg\tpkg\t-\t*\theavypkg\t-\t-\t-\tpkg-size=98,408;pkg-what=Heavy and its libraries\tA large package of its own.\t%s\n' "$R5_NONE"
         printf 'light\tfile\t1\t*\tfile://%s/note.conf\t%s\t~/.config/light.conf\t-\tpkg-size=10,20\tUnder the threshold.\t%s\n' \
             "$FX" "$(sha "$FX/note.conf")" "$R5_NONE"
         printf 'oddsize\tfile\t1\t*\tfile://%s/note.conf\t%s\t~/.config/oddsize.conf\t-\tpkg-size=1,2,3\tA pkg-size that is not two numbers.\t%s\n' \
@@ -303,7 +304,7 @@ EOF
 0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
 EOF
     : > "$ROOT/lists-x11"; : > "$ROOT/have/x11-repo"; : > "$ROOT/have/electron42"
-    # A real install asks apt; a dry run asks the package manager nothing and says the catalog's.
+    # A real install asks apt; a dry run does not ask it for sizes and says the catalog's.
     tl -y install big
     expect_no_out "apt says it is all here: nothing is said, whatever the catalog says" "Also installs"
     fresh
@@ -366,6 +367,23 @@ EOF
     if grep -q '^pacman -Sy --needed --noconfirm x11-repo$' "$ROOT/pkg.log"; then pass; else fail "x11-repo goes in a call of its own there too" "$(cat "$ROOT/pkg.log")"; fi
     if grep -q '^apt-get' "$ROOT/pkg.log"; then fail "and apt-get is never run on pacman" "$(cat "$ROOT/pkg.log")"; else pass; fi
 
+    # A large package that is an item itself (codex): its size is said while it is not here, and
+    # not on every upgrade after that, which pacman checks anyway.
+    fresh
+    PATH_KNOB="$PACPATH" STDIN_TEXT='n
+' tl install heavypkg --dry-run
+    expect_out "on pacman a large package says its size before it installs" "Also installs Heavy and its libraries: about 98 MB"
+    PATH_KNOB="$PACPATH" tl install heavypkg -y
+    expect_status "and installs" 0
+    PATH_KNOB="$PACPATH" STDIN_TEXT='n
+' tl upgrade
+    expect_no_out "an upgrade does not call it new" "Also installs"
+    expect_no_out "nor ask about it" "Go ahead"
+    rm -f "$ROOT/have/heavypkg"
+    PATH_KNOB="$PACPATH" STDIN_TEXT='n
+' tl upgrade
+    expect_out "one that was uninstalled since is weighed again" "Also installs Heavy and its libraries"
+
     # The same order with pm_run itself faked: what plan_packages asks for, call by call.
     fresh
     tl_fn 'pm_run() { echo "pm: $*" >&3; [ "$1" != pkg ] || for p in "$@"; do : > "'"$ROOT"'/have/$p"; done; return 0; }
@@ -400,6 +418,25 @@ EOF
     tl update big --offline
     expect_status "a small one" 0
     expect_no_out "asks nothing, as before" "Go ahead?"
+
+    # --- upgrade on apt: --only-upgrade passes by what is not here yet, so an item that became
+    # a package is installed, and the one already here only upgraded ---
+    fresh
+    ln -sf "$FIXBIN/apt-get" "$FIXBIN/apt"
+    mkdir -p "$TESTHOME/.local/share/tlstore" "$TESTHOME/.local/bin" "$TESTHOME/.local/lib/small"
+    printf 'old\n' > "$TESTHOME/.local/bin/small"
+    : > "$ROOT/have/electron42"; : > "$ROOT/have/x11-repo"; : > "$ROOT/lists-x11"
+    {
+        printf 'small\tnpm-android\t1.0\t20260101-000000\t%s %s\tnpm:old#bin/small\t-\t0.9\tnpm:old#bin/small\t-\trequested\n' \
+            "$TESTHOME/.local/lib/small" "$TESTHOME/.local/bin/small"
+        printf 'electron42\tpkg\t-\t20260101-000000\t\telectron42\t-\t\t\t\tauto\n'
+    } > "$TESTHOME/.local/share/tlstore/installed.tsv"
+    tl upgrade --offline -y
+    expect_status "apt: an upgrade that brings a new package" 0
+    if grep -q '^pkg install -y smallpkg$' "$ROOT/pkg.log"; then pass; else fail "apt: the new package is installed" "$(cat "$ROOT/pkg.log")"; fi
+    if grep -q '^apt-get install -y -qq --only-upgrade .*electron42 ' "$ROOT/pkg.log"; then pass; else fail "apt: the one already here is upgraded" "$(cat "$ROOT/pkg.log")"; fi
+    if [ ! -e "$TESTHOME/.local/bin/small" ] && [ ! -e "$TESTHOME/.local/lib/small" ]; then pass; else fail "apt: and the store's old copy is gone"; fi
+    rm -f "$FIXBIN/apt"
 
     # --- the item page: info and snapshot carry the line over the threshold only ---
     fresh

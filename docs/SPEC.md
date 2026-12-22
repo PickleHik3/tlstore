@@ -130,7 +130,7 @@ item (`setup-nvim`); a `fastfetch-libs` pkg item carries fastfetch's runtime lib
 fastfetch rows require it; the `npm-musl` wrapper is named after the executable in the source
 (`claude`), its directory after the item; `musl-loader` targets `~/.local/lib/musl/` and the
 npm-musl install copies it from there; `claude-code` is limited to the editions with a loader;
-`update --check` asks the npm registry what a `latest`-pinned item's dist-tag points at and names it only when that differs from what is installed (offline or unreachable: not named); a refused refresh exits 1;
+`update --check` asks the npm registry what a `latest`-pinned item's dist-tag points at and names it only when that differs from what is installed (offline or unreachable: by its last answer, Revision 21); a refused refresh exits 1;
 `remove` on a pkg item only stops tracking it; a bundle member with no row on this device is
 skipped with a line; the picker lists only what is not installed; the CLI reads two test knobs,
 `TLSTORE_ARCH` and `TLSTORE_PATCHELF`. The app installer stamps the marker with the app's
@@ -712,7 +712,7 @@ aarch64. `scripts/bins-plan.sh` builds every tool for both processors — except
 edition's, which is aarch64 only — so one run puts both builds under one `bins-…` tag, and
 `scripts/bins-record.sh` records `<asset>-aarch64` and `<asset>-x86_64` lines alike.
 
-Not on x86_64: `codex` (its npm package is built for arm64 only) and every io.vaj.tl row.
+Not on x86_64: every io.vaj.tl row (and `codex`, until it became a Termux package; ADR 0008).
 `TLSTORE_VERSION` moves to 0.10 so phones take the engine with the release that carries the rows.
 
 ## Revision 13 — a plan, and a channel that says when it could not check (tlstore 0.12)
@@ -981,14 +981,16 @@ used.` (`freed` counts as 0). apt 3's `Download size:` and `Space needed:` are r
 apt's decimal `B`, `kB`, `MB`, `GB`. `--assume-no` alone is not enough: apt asks only when it
 would install more than the names it was given, and installs without asking otherwise.
 `--print-uris` stops it before any download or install in that case, so the question never
-changes anything. A dry run still asks the package manager nothing, as before this Revision,
-so it says the catalog's `pkg-size=` figures when they are over the threshold.
+changes anything. A dry run does not ask apt for sizes, as before this Revision, so it says the
+catalog's `pkg-size=` figures when they are over the threshold. From tlstore 0.30 a `pkg` row
+whose packages are all installed is left out of those figures, in a dry run too: every upgrade
+plans it, for the package manager to check.
 
 | apt says | figures used |
 |---|---|
 | the two lines | apt's: `The packages this needs from Termux take <n> MB to download and <m> MB more on disk.` |
 | nothing to install, exit 0 | none: everything is here, nothing is said |
-| an error (a package it does not know: electron43 before the x11 source is read), or no apt (pacman) | the sum of the `pkg-size=` figures of the plan's install rows, said as the item page says it |
+| an error (a package it does not know: electron43 before the x11 source is read), or no apt (pacman) | the sum of the `pkg-size=` figures of the plan's install rows (but for packages already installed), said as the item page says it |
 | an error, and no row has `pkg-size=` | none: the install goes ahead without a figure |
 
 Over the threshold the line is said, then:
@@ -1370,3 +1372,39 @@ stream carries the conflict sentence then the build-tools error, with the row li
 transcript's head, order and content; each other sentence and the unknown one; precedence; a clean
 run leaves no `error` line and a fresh transcript; the cap; a terminal run writes none; a refused
 plan emits an `error` line.
+
+## Revision 21 — the check for updates is quick, seen and remembered (tlstore 0.30)
+
+`tlstore-ui` has always run `update --check --tsv` when it starts, but on a phone the answer took
+20 seconds and the snapshot after it 14 more, nothing on screen said a check was running, and the
+npm items' updates were lost with the next snapshot.
+
+**Quick.** Android's `/system/bin/sh` has no `printf` of its own and starting a program costs about
+30 ms, so nothing in the check or the snapshot runs one per item or per line:
+
+- `pb_load` reads every catalog row the plan can ask for in one pass, when `plan_build` starts;
+  `plan_build_update` reads `installed.tsv` once. Both keep a shell variable per name (`kv_set`,
+  `kv_get`), since cutting a value out of one long string is slow there. A name outside
+  `[a-z0-9-]+` never reaches the `eval`.
+- `retire_pending` finds retired items in one pass; `snapshot_cached` turns `check` lines into
+  `cached` ones in awk, and only a picture with no digest (`probe`) still takes a hash each.
+- npm's registry is asked about every `latest` item at once.
+
+**Remembered.** `~/.cache/tlstore/npm-latest.tsv` holds what the registry last said, `package <TAB>
+version`, written by a check and by an install. `snapshot` lists an npm item's update from it
+(note `latest`), `update --check` falls back on it when the registry cannot be reached, and
+`--offline` goes by it. It is part of the snapshot's key.
+
+**Seen.** Front's masthead says `checking for updates…` (`checking…` where it is narrow) while the
+check runs and no update is known. The answer is shown when it lands, before the snapshot that
+follows, and is laid over every later snapshot until a job ends: the self-update check asks for a
+snapshot of its own, which used to wipe it.
+
+**An item that becomes a package.** When a row's kind is `pkg` and the state records `binary`,
+`archive`, `npm-musl` or `npm-android`, the item is an update: `name <TAB> have <TAB> package <TAB>
+package`. Applying it installs the package first, then removes the files the state records
+under `~/.local/bin` and `~/.local/lib` (they would hide the package on PATH). If the package does
+not install, nothing is removed. `rollback` refuses such an item. A tlstore before 0.30 that met such a
+row installed the package and left its own copy in front of it, unrecorded; `pkg_unhide` finds that
+by the npm source still in the row and gives the row back to the old copy, so the move is offered. On apt, `upgrade` installs the
+packages that are not here yet in a call of their own, since `--only-upgrade` passes them by.
