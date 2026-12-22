@@ -2032,7 +2032,8 @@ pkg_unhide() {
     [ -f "$STATE" ] || return 0
     pu_names=$(awk -F "$TAB" '!/^#/ && $2 == "pkg" && $8 != "" && $9 ~ /^npm:/ { print $1 }' "$STATE")
     for pu_n in $pu_names; do
-        [ -d "$LIB_DIR/$pu_n" ] && [ -f "$BIN_DIR/$pu_n" ] || continue
+        [ -d "$LIB_DIR/$pu_n" ] || continue
+        [ -f "$BIN_DIR/$pu_n" ] || continue
         [ "$(head -c 200 "$BIN_DIR/$pu_n" | sed -n 2p)" = "# written by termux-launcher" ] || continue
         awk -F "$TAB" -v OFS="$TAB" -v want="$pu_n" -v files="$LIB_DIR/$pu_n $BIN_DIR/$pu_n" '
             !/^#/ && $1 == want { $2 = "npm-android"; $3 = $8; $5 = files; $6 = $9; $7 = "-"; $8 = $9 = $10 = "" }
