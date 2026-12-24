@@ -142,10 +142,23 @@ case "$HOST" in
         ;;
 esac
 
-# The launcher's own version, for items that need a recent one. Only the
-# launcher sets it, and an item asking for it passes anywhere else.
-LAUNCHER_VERSION="${TERM_PROGRAM_VERSION:-}"
-[ "$HOST" = launcher ] || LAUNCHER_VERSION=""
+# The launcher's own version, for items that need a recent one: from the
+# environment, or over ssh from the app's marker, whose line ends in
+# <version>/<when it was installed>/<language>. An item asking for a version
+# passes where there is none to read.
+LAUNCHER_VERSION=""
+if [ "$HOST" = launcher ]; then
+    LAUNCHER_VERSION="${TERM_PROGRAM_VERSION:-}"
+    if [ -z "$LAUNCHER_VERSION" ] && [ -f "$INSTALLED_MARK" ]; then
+        read -r LAUNCHER_VERSION < "$INSTALLED_MARK" || :
+        LAUNCHER_VERSION="${LAUNCHER_VERSION##* }"
+        LAUNCHER_VERSION="${LAUNCHER_VERSION%%/*}"
+        case "$LAUNCHER_VERSION" in [0-9]*) ;; *) LAUNCHER_VERSION="" ;; esac
+    fi
+fi
+
+# not_here sets it to see every row of a name that fits, not the first alone.
+EVERY_ROW=""
 
 # The newest store release: the signed script, the signed catalog and the
 # store program, as GitHub Release assets. The catalog and tlstore itself are
@@ -657,7 +670,7 @@ need_catalog() {
 # as well.
 rows() {
     awk -F "$TAB" -v OFS="$TAB" -v pkgname="$APP_PACKAGE" -v archok="$ARCH_OK" \
-        -v arch="$ARCH" -v host="$HOST" -v lver="$LAUNCHER_VERSION" '
+        -v arch="$ARCH" -v host="$HOST" -v lver="$LAUNCHER_VERSION" -v every="$EVERY_ROW" '
         function prefix_ok(list,   n, i, parts) {
             if (list == "*" || list == "") return 1
             n = split(list, parts, ",")
@@ -740,7 +753,7 @@ rows() {
         NR == FNR { if (applies()) here[$1] = 1; next }
         !applies() { next }
         $2 == "npm-musl" && !musl_ready($9) { next }
-        seen[$1]++ { next }
+        seen[$1]++ && every == "" { next }
         { for_arch(); print }
     ' "$CATALOG" "$CATALOG"
 }
@@ -748,7 +761,8 @@ rows() {
 # not_here <name> — why a name has no row here: it waits for a newer launcher,
 # or the list does not have it.
 not_here() {
-    nh_row=$(LAUNCHER_VERSION="" row "$1")
+    # The last of its rows is the one for the oldest launchers.
+    nh_row=$(LAUNCHER_VERSION="" EVERY_ROW=1 rows | awk -F "$TAB" -v want="$1" '$1 == want { r = $0 } END { print r }')
     nh_least=""
     [ -z "$nh_row" ] || nh_least=$(opt "$(field "$nh_row" 9)" min-launcher)
     if [ -n "$nh_least" ]; then

@@ -241,10 +241,11 @@ gh workflow run build.yml -f tools=mesa-wayland-egl
 ```
 
 The item then has two rows in `items.tsv`. The first carries `min-launcher=` and moves with every
-later build; the one below it carries `kept=1` and stays at its tag, with its digests on their own
-`<asset>-<arch>@<tag>` lines of `SHA256SUMS`. `tlstore` takes the first row that fits the launcher it
-runs in, so an older launcher installs and stays on the kept build, and moves on once the launcher is
-updated. `build-catalog.sh` refuses a kept row that has no `min-launcher=` row above it or no digest.
+later build; the one below it carries `kept=1` and stays at its tag. The digests of all it names
+(the build, its picture, readme and demo) are on lines of their own in `SHA256SUMS`, ending in
+`@<tag>`. `tlstore` takes the first row that fits the launcher it runs in, so an older launcher
+installs and stays on the kept build, and moves on once the launcher is updated. `build-catalog.sh`
+refuses a kept row that has no `min-launcher=` row above it or no digest of its own.
 `bins-record.sh` and `upstream-watch.sh` leave it alone. Its `bins-…` release must stay published.
 
 - Name the launcher version that is out, or the next one's: until that is released, only builds from
@@ -252,9 +253,12 @@ updated. `build-catalog.sh` refuses a kept row that has no `min-launcher=` row a
 - The launchers up to 2.0.0-pre.12 read the list for their own pages without the limit. There the
   offer to update can show for a build the store then does not give; the store itself follows the
   limit on every launcher.
+- A phone still on tlstore 0.30 takes 2.0.0 for older than 2.0.0-pre.13, and goes by no limit over
+  ssh, until its next `tlstore upgrade`.
 - An older launcher that already has a newer build than the kept one is moved back to it by its next
   update: `tlstore` goes by what the list says, not by which number is higher.
 - A hidden part an item needs (`requires`) is an item of its own: keep it too when it changes with it.
+- A Termux package, or an npm item at `latest`, follows its own source and cannot be kept.
 - To stop serving old launchers, delete the kept row and its `SHA256SUMS` lines.
 
 ## Upstream watch

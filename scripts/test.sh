@@ -172,7 +172,8 @@ write_catalog() {
         printf 'farkit\tbundle\t-\t*\t-\t-\t-\thello,elsewhere,reacher\t-\tA bundle with parts from another edition.\t%s\n' "$R5_NONE"
         printf 'launcheronly\tbinary\t1\t*\tfile://%s/twin.bin\t%s\t~/.local/bin/launcheronly\t-\thost=launcher\tOnly where the launcher runs it.\t%s\n' "$FX" "$(sha "$FX/twin.bin")" "$R5_NONE"
         printf 'termuxonly\tbinary\t1\t*\tfile://%s/other.bin\t%s\t~/.local/bin/termuxonly\t-\thost=termux\tOnly in the plain app.\t%s\n' "$FX" "$(sha "$FX/other.bin")" "$R5_NONE"
-        printf 'recentonly\tbinary\t1\t*\tfile://%s/twin.bin\t%s\t~/.local/bin/recentonly\t-\tmin-launcher=0.3.0\tWants a recent app.\t%s\n' "$FX" "$(sha "$FX/twin.bin")" "$R5_NONE"
+        printf 'recentonly\tbinary\t2\t*\tfile://%s/twin.bin\t%s\t~/.local/bin/recentonly\t-\tmin-launcher=2.0.0-pre.13\tWants a recent app.\t%s\n' "$FX" "$(sha "$FX/twin.bin")" "$R5_NONE"
+        printf 'recentonly\tbinary\t1\t*\tfile://%s/twin.bin\t%s\t~/.local/bin/recentonly\t-\tmin-launcher=0.3.0;kept=1\tWants a recent app.\t%s\n' "$FX" "$(sha "$FX/twin.bin")" "$R5_NONE"
         printf 'fromprerelease\tbinary\t1\t*\tfile://%s/twin.bin\t%s\t~/.local/bin/fromprerelease\t-\tmin-launcher=2.0.0-pre.13\tWants a pre-release.\t%s\n' "$FX" "$(sha "$FX/twin.bin")" "$R5_NONE"
         # The newest build, and the one kept for the launchers before it.
         printf 'twobuilds\tbinary\t2\t*\tfile://%s/twin.bin\t%s\t~/.local/bin/twobuilds\t-\tmin-launcher=2.0.0-pre.13\tHas a build for older apps.\t%s\n' "$FX" "$(sha "$FX/twin.bin")" "$R5_NONE"
@@ -841,6 +842,14 @@ run_suite() {
     touch "$TPREFIX/libexec/termux-launcher/tlstore/.installed"
     tl list
     expect_out "with nothing else to go on, the app's own file answers" "launcheronly"
+    # And it says which version the app is, which an item for a newer one goes by.
+    printf '# written by termux-launcher v1 com.termux 2.0.0-pre.12/1766600000000/en\n' > "$TPREFIX/libexec/termux-launcher/tlstore/.installed"
+    tl info fromprerelease
+    expect_status "over ssh an older app does not get an item for a newer one" 1
+    expect_out "and is told so" "fromprerelease needs launcher version 2.0.0-pre.13 or newer"
+    printf '# written by termux-launcher v1 com.termux 2.0.0-pre.13/1766600000000/en\n' > "$TPREFIX/libexec/termux-launcher/tlstore/.installed"
+    tl info fromprerelease
+    expect_status "and the newer one does" 0
     rm -f "$TPREFIX/libexec/termux-launcher/tlstore/.installed"
     tl list
     expect_no_out "and without it this is the plain app" "launcheronly"
@@ -5021,32 +5030,60 @@ bn_old="$(sha "$BN_ROOT/assets/btop-aarch64")"; bn_old_x86="$(sha "$BN_ROOT/asse
 printf '%s  btop-aarch64\n%s  btop-x86_64\n' "$bn_old" "$bn_old_x86" > "$BN_ROOT/SHA256SUMS"
 bn_rest='-	-	host=launcher	A monitor.	Tools	-	0	-	-	-	-	-	-	-	-	-	-	-	1	-	-'
 printf 'btop\tbinary\t1.4.7+tl.1\t*\tbinaries:btop@bins-1\t%s\n' "$bn_rest" > "$BN_ROOT/scripts/items.tsv"
+bn_part='-	-	hidden=1	A part.	Tools	-	0	-	-	-	-	-	-	-	-	-	-	-	0	-'
+{
+    printf 'shim\tfile\t1\t*\tbinaries:shims/shim@ref1\t%s\tbinaries:readme/shim.md@ref1\n' "$bn_part"
+    printf 'web\tfile\t1\t*\thttps://example.invalid/v1/web.fish\t%s\t-\n' "$bn_part"
+    printf 'plain\tpkg\t-\t*\tplain\t%s\t-\n' "$bn_part"
+} >> "$BN_ROOT/scripts/items.tsv"
+bn_dig() { printf "%064d" "$1"; }
+printf '%s  shims/shim\n%s  readme/shim.md\n' "$(bn_dig 1)" "$(bn_dig 2)" >> "$BN_ROOT/SHA256SUMS"
+# What the address holds is the address itself, so each one has its own digest.
+mkdir -p "$BN_ROOT/bin"
+printf '#!/bin/sh\nwhile [ $# -gt 1 ]; do [ "$1" != -o ] || out="$2"; shift; done\nprintf %%s "$1" > "$out"\n' > "$BN_ROOT/bin/curl"
+chmod 755 "$BN_ROOT/bin/curl"
 OUT="$(bash "$BN_ROOT/scripts/keep-older.sh" btop nonsense 2>&1)"; ST=$?
 expect_status "keep-older.sh wants a launcher version" 2
 OUT="$(bash "$BN_ROOT/scripts/keep-older.sh" nosuch 2.0.0 2>&1)"; ST=$?
 expect_status "and an item that is there" 1
+OUT="$(bash "$BN_ROOT/scripts/keep-older.sh" plain 2.0.0 2>&1)"; ST=$?
+expect_status "which is not a package from elsewhere" 1
 OUT="$(bash "$BN_ROOT/scripts/keep-older.sh" btop 2.0.0-pre.13 2>&1)"; ST=$?
 expect_status "keep-older.sh" 0
+for bn_i in shim web; do bash "$BN_ROOT/scripts/keep-older.sh" "$bn_i" 2.0.0-pre.13 > /dev/null; done
+# The next versions of the two: the file in git has a new line and ref, the other a new address.
+sed -i -e "s|^.*  shims/shim\$|$(bn_dig 3)  shims/shim|" -e "s|^.*  readme/shim.md\$|$(bn_dig 4)  readme/shim.md|" "$BN_ROOT/SHA256SUMS"
+awk -F '\t' -v OFS='\t' '$8 !~ /kept=1/ { gsub(/@ref1/, "@ref2"); gsub(/v1\/web/, "v2/web") } { print }' "$BN_ROOT/scripts/items.tsv" > "$BN_ROOT/moved" && mv "$BN_ROOT/moved" "$BN_ROOT/scripts/items.tsv"
 printf 'btop after\n' > "$BN_ROOT/assets/btop-aarch64"
 printf 'btop after, x86_64\n' > "$BN_ROOT/assets/btop-x86_64"
 OUT="$(cd "$BN_ROOT" && bash scripts/bins-record.sh bins-2 assets 2>&1)"; ST=$?
 expect_status "bins-record.sh after it" 0
-OUT="$(cd "$BN_ROOT" && bash scripts/build-catalog.sh 2>&1)"; ST=$?
+OUT="$(cd "$BN_ROOT" && PATH="$BN_ROOT/bin:$PATH" bash scripts/build-catalog.sh 2>&1)"; ST=$?
 expect_status "build-catalog.sh with a kept row" 0
+bn_rows="$(awk -F '\t' '$1 == "shim" { print $5, $6, $29 }' "$BN_ROOT/dist/catalog.tsv")"
+if [ "$bn_rows" = "binaries:shims/shim@ref2 $(bn_dig 3) $(bn_dig 4)
+binaries:shims/shim@ref1 $(bn_dig 1) $(bn_dig 2)" ]; then pass; else fail "a kept file from git keeps its digest and its readme's" "$bn_rows"; fi
+bn_rows="$(awk -F '\t' '$1 == "web" { print $5, $6 }' "$BN_ROOT/dist/catalog.tsv")"
+if [ "$bn_rows" = "https://example.invalid/v2/web.fish $(printf 'https://example.invalid/v2/web.fish' | sha256sum | cut -d' ' -f1)
+https://example.invalid/v1/web.fish $(printf 'https://example.invalid/v1/web.fish' | sha256sum | cut -d' ' -f1)" ]; then pass; else fail "and so does one from an address" "$bn_rows"; fi
 bn_rows="$(awk -F '\t' '$1 == "btop" { print $3, $5, $6, $9 }' "$BN_ROOT/dist/catalog.tsv")"
 bn_want="1.4.7+tl.2 binaries:btop@bins-2 $(sha "$BN_ROOT/assets/btop-aarch64") host=launcher;min-launcher=2.0.0-pre.13;x86_64:digest=$(sha "$BN_ROOT/assets/btop-x86_64")
 1.4.7+tl.1 binaries:btop@bins-1 $bn_old host=launcher;kept=1;x86_64:digest=$bn_old_x86"
 if [ "$bn_rows" = "$bn_want" ]; then pass; else fail "the newest build is for the newer launcher, the kept one keeps its tag and digests" "$bn_rows"; fi
+OUT="$(bash "$BN_ROOT/scripts/keep-older.sh" btop 2.0.0-pre.12 2>&1)"; ST=$?
+expect_status "keep-older.sh refuses a launcher the item is past already" 1
+expect_out "and says which it is for" "btop is for 2.0.0-pre.13 and newer already"
 # A second one: both older builds stay, newest first.
 OUT="$(bash "$BN_ROOT/scripts/keep-older.sh" btop 2.1.0 2>&1)"; ST=$?
 expect_status "keep-older.sh again" 0
-bn_rows="$(awk -F '\t' '{ print $3, $8 }' "$BN_ROOT/scripts/items.tsv")"
+bn_rows="$(awk -F '\t' '$1 == "btop" { print $3, $8 }' "$BN_ROOT/scripts/items.tsv")"
 if [ "$bn_rows" = "1.4.7+tl.2 host=launcher;min-launcher=2.1.0
 1.4.7+tl.2 host=launcher;min-launcher=2.0.0-pre.13;kept=1
 1.4.7+tl.1 host=launcher;kept=1" ]; then pass; else fail "each build keeps the launchers it had" "$bn_rows"; fi
 grep -v '@bins-1$' "$BN_ROOT/SHA256SUMS" > "$BN_ROOT/sums" && mv "$BN_ROOT/sums" "$BN_ROOT/SHA256SUMS"
-OUT="$(cd "$BN_ROOT" && bash scripts/build-catalog.sh 2>&1)"; ST=$?
+OUT="$(cd "$BN_ROOT" && PATH="$BN_ROOT/bin:$PATH" bash scripts/build-catalog.sh 2>&1)"; ST=$?
 expect_status "a kept row without its digest stops the catalog" 1
+expect_out "and says what writes it" "btop-aarch64@bins-1 is not in"
 rm -rf "$BN_ROOT"
 
 # --- herdr-nightglass and the herdr-app start script ---------------------------------------------

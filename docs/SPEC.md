@@ -271,7 +271,8 @@ edition is out of scope: no apt/pacman, and nothing here targets it.
 Catalog: new `options` key `host=<comma list of launcher|termux>`; absent means every host. A row
 whose host does not match is filtered in `rows()` exactly like the arch filter — never listed,
 searched, browsed or installable, `info` says "not in the list". Optional `min-launcher=X.Y.Z`
-compares against `TERM_PROGRAM_VERSION` (the launcher's versionName) as semver.org orders versions
+compares against `TERM_PROGRAM_VERSION` (the launcher's versionName; over ssh, from tlstore 0.31, the
+one in `$STORE_DIR/.installed`) as semver.org orders versions
 (`2.0.0-pre.13` before `2.0.0`), and passes when that is unset. For a build from source (`+dev`,
 `+rel`) only the first number counts. From tlstore 0.31, an item asked for by name that only a
 newer launcher may have is refused with "needs launcher version X.Y.Z or newer". An item may have

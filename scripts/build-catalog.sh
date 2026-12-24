@@ -112,16 +112,16 @@ source_digest() {
                 */*) key="$asset" ;;
                 *) key="$asset-$arch" ;;
             esac
-            # A build kept for older launchers has a line of its own (scripts/keep-older.sh).
-            [ -z "${binary_digest["$key@${tag##*@}"]:-}" ] || key="$key@${tag##*@}"
+            # What a kept row names has moved on since: it has lines of its own.
+            [ "$kept" != 1 ] || key="$key@${tag##*@}"
             if [ -z "${binary_digest["$key"]:-}" ]; then
-                echo "$key is not in $sums (for $name)" >&2
+                echo "$key is not in $sums (for $name)$([ "$kept" != 1 ] || echo "; scripts/keep-older.sh writes it for a kept row")" >&2
                 return 1
             fi
             echo "${binary_digest["$key"]}"
             ;;
         http://*|https://*)
-            path="$fetched/$name.payload"
+            path="$fetched/$(printf '%s' "$source" | sha256sum | cut -d' ' -f1).payload"
             if [ ! -f "$path" ]; then
                 if ! curl -fsSL -o "$path" "$source"; then
                     rm -f "$path"
@@ -173,11 +173,9 @@ x86_64_digest() {
         *) return 0 ;;
     esac
     case "$asset" in */*) return 0 ;; esac
-    if [ "$(optval "$options" kept)" = 1 ]; then
-        printf '%s' "${binary_digest["$asset-x86_64@$tag"]:-}"
-        return
-    fi
-    printf '%s' "${binary_digest["$asset-x86_64"]:-}"
+    asset="$asset-x86_64"
+    [ "$kept" != 1 ] || asset="$asset@$tag"
+    printf '%s' "${binary_digest["$asset"]:-}"
 }
 
 # --- rows -----------------------------------------------------------------
@@ -196,6 +194,7 @@ trap 'rm -f "$tmp"; rm -rf "$fetched"' EXIT
 failed=0
 count=0
 featured_names=""
+kept=""
 limited=" "
 while IFS=$'\t' read -r name kind version prefixes source target requires options summary \
     category upstream setup standfirst does1 does2 does3 try notes \
@@ -227,22 +226,12 @@ while IFS=$'\t' read -r name kind version prefixes source target requires option
         esac
     fi
     # A row kept for older launchers (scripts/keep-older.sh) is reached only past one that asks for
-    # a newer launcher, and names a build whose digest was kept with it.
-    if [ "$(optval "$options" kept)" = 1 ]; then
+    # a newer launcher.
+    kept="$(optval "$options" kept)"
+    if [ "$kept" = 1 ]; then
         case "$limited" in
             *" $name "*) ;;
             *) echo "$name: a kept=1 row needs a row above it with min-launcher=" >&2; failed=1; continue ;;
-        esac
-        case "$source" in
-            binaries:*/*) ;;
-            binaries:*)
-                path="${source#binaries:}"
-                if [ -z "${binary_digest["${path%@*}-aarch64@${path##*@}"]:-}" ]; then
-                    echo "$name: SHA256SUMS has no ${path%@*}-aarch64@${path##*@} for the kept row (scripts/keep-older.sh writes it)" >&2
-                    failed=1
-                    continue
-                fi
-                ;;
         esac
     fi
     [ -z "$(optval "$options" min-launcher)" ] || limited="$limited$name "
