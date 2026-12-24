@@ -173,6 +173,7 @@ write_catalog() {
         printf 'launcheronly\tbinary\t1\t*\tfile://%s/twin.bin\t%s\t~/.local/bin/launcheronly\t-\thost=launcher\tOnly where the launcher runs it.\t%s\n' "$FX" "$(sha "$FX/twin.bin")" "$R5_NONE"
         printf 'termuxonly\tbinary\t1\t*\tfile://%s/other.bin\t%s\t~/.local/bin/termuxonly\t-\thost=termux\tOnly in the plain app.\t%s\n' "$FX" "$(sha "$FX/other.bin")" "$R5_NONE"
         printf 'recentonly\tbinary\t1\t*\tfile://%s/twin.bin\t%s\t~/.local/bin/recentonly\t-\tmin-launcher=0.3.0\tWants a recent app.\t%s\n' "$FX" "$(sha "$FX/twin.bin")" "$R5_NONE"
+        printf 'fromprerelease\tbinary\t1\t*\tfile://%s/twin.bin\t%s\t~/.local/bin/fromprerelease\t-\tmin-launcher=2.0.0-pre.13\tWants a pre-release.\t%s\n' "$FX" "$(sha "$FX/twin.bin")" "$R5_NONE"
         # A file and a pkg item, retired (hidden=1;retired=1) when this
         # function is asked to, everything else about their rows unchanged —
         # the retirement tests install one, retire it, and check what update
@@ -863,6 +864,25 @@ run_suite() {
     expect_out "a launcher that does not say its version sees it" "recentonly"
     tl list
     expect_out "and so does the plain app" "recentonly"
+
+    # The launcher's versions are semantic: a pre-release comes before its release, and a build from
+    # source (+dev) has the source's old number, so it passes.
+    for lv in 1.3.0:no 2.0.0-pre.2:no 2.0.0-pre.12:no 2.0.0-beta.99:no 2.0.0-pre.13:yes \
+        2.0.0-pre.13.dns:yes 2.0.0-pre.14:yes 2.0.0-rc.1:yes 2.0.0:yes 2.0.1:yes 2.1.0-pre.1:yes \
+        2.0.0-pre.1+dev.08eaf5741:yes 2.0.0-pre.1+dev.08eaf5741.debug:yes; do
+        TP_KNOB=termux-launcher
+        TPV_KNOB="${lv%:*}"
+        tl list
+        case "$lv" in
+            *:yes) expect_out "launcher ${lv%:*} sees an item for 2.0.0-pre.13" "fromprerelease" ;;
+            *) expect_no_out "launcher ${lv%:*} does not see an item for 2.0.0-pre.13" "fromprerelease" ;;
+        esac
+    done
+    # An item for a release is not for the pre-releases before it.
+    TP_KNOB=termux-launcher
+    TPV_KNOB=0.3.0-pre.4
+    tl list
+    expect_no_out "a pre-release does not see an item for its release" "recentonly"
 
     # --- the plan (Revision 13): plan_build called directly, PLAN read back ---
     T=$'\t'

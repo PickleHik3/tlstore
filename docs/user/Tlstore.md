@@ -424,7 +424,9 @@ ssh and carries nothing, from the file the app writes each time it starts. Set `
 
 For maintainers: the option is `host=launcher`, `host=termux`, or a comma list; an item without it
 is offered everywhere. `min-launcher=X.Y.Z` hides an item from launchers older than that version,
-and is ignored where there is no launcher to compare against.
+and is ignored where there is no launcher to compare against. A pre-release counts as older than its
+release, so `min-launcher=2.0.0-pre.13` is for 2.0.0-pre.13, the ones after it, and 2.0.0. A launcher
+built from source (`+dev` in its version) sees everything. An item that is already installed stays.
 
 ## References
 
