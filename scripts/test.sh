@@ -866,10 +866,11 @@ run_suite() {
     expect_out "and so does the plain app" "recentonly"
 
     # The launcher's versions are semantic: a pre-release comes before its release, and a build from
-    # source (+dev) has the source's old number, so it passes.
+    # source (+dev, +rel) has the source's old number, so only its first number counts.
     for lv in 1.3.0:no 2.0.0-pre.2:no 2.0.0-pre.12:no 2.0.0-beta.99:no 2.0.0-pre.13:yes \
         2.0.0-pre.13.dns:yes 2.0.0-pre.14:yes 2.0.0-rc.1:yes 2.0.0:yes 2.0.1:yes 2.1.0-pre.1:yes \
-        2.0.0-pre.1+dev.08eaf5741:yes 2.0.0-pre.1+dev.08eaf5741.debug:yes; do
+        2.0.0-pre.1+dev.08eaf5741:yes 2.0.0-pre.1+rel.08eaf5741:yes 2.0.0-pre.1+hotfix1:no \
+        1.0.6+dev.08eaf5741:no; do
         TP_KNOB=termux-launcher
         TPV_KNOB="${lv%:*}"
         tl list

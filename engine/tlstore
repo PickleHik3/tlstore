@@ -717,8 +717,9 @@ rows() {
             want = optval(list, "min-launcher")
             if (want == "") return 1
             if (lver == "") return 1
-            # A build from source keeps the number the source had, older than what it is.
-            if (lver ~ /[+]dev/) return 1
+            # A build from source keeps the number the source had, older than
+            # what it is: only its first number says which launcher it is.
+            if (lver ~ /[+](dev|rel)/) return int(lver) >= int(want)
             return semcmp(lver, want) >= 0
         }
         function applies() {
