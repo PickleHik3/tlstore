@@ -42,12 +42,16 @@ keep_digest() {
     local digest
     digest="$(awk -v n="$1" '$2 == n { print $1; exit }' "$sums")"
     [ -n "$digest" ] || return 1
-    grep -qF "  $1@$2" "$sums" || case "$new" in *"  $1@$2"$'\n'*) ;; *) new="$new$digest  $1@$2"$'\n' ;; esac
+    case "$(cat "$sums")"$'\n'"$new" in *"  $1@$2"$'\n'*) ;; *) new="$new$digest  $1@$2"$'\n' ;; esac
 }
 
 while IFS=$'\t' read -r kind version present sources; do
     case "$kind:$version" in
-        pkg:*|bundle:*|fisher:*|*:latest)
+        bundle:*)
+            echo "keep-older: $item is a bundle and has no build of its own; keep what is in it" >&2
+            exit 1
+            ;;
+        pkg:*|fisher:*|*:latest)
             echo "keep-older: $item follows the newest version of a package elsewhere, so there is no build to keep" >&2
             exit 1
             ;;

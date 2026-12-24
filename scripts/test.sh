@@ -847,6 +847,11 @@ run_suite() {
     tl info fromprerelease
     expect_status "over ssh an older app does not get an item for a newer one" 1
     expect_out "and is told so" "fromprerelease needs launcher version 2.0.0-pre.13 or newer"
+    # tmux puts its own name and version there.
+    TP_KNOB=tmux
+    TPV_KNOB=3.5
+    tl info fromprerelease
+    expect_status "nor in tmux" 1
     printf '# written by termux-launcher v1 com.termux 2.0.0-pre.13/1766600000000/en\n' > "$TPREFIX/libexec/termux-launcher/tlstore/.installed"
     tl info fromprerelease
     expect_status "and the newer one does" 0

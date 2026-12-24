@@ -143,18 +143,17 @@ case "$HOST" in
 esac
 
 # The launcher's own version, for items that need a recent one: from the
-# environment, or over ssh from the app's marker, whose line ends in
-# <version>/<when it was installed>/<language>. An item asking for a version
-# passes where there is none to read.
+# environment, or where something else is in it (tmux) or nothing is (ssh),
+# from the app's marker, whose line ends in <version>/<when it was
+# installed>/<language>. An item asking for a version passes where there is
+# none to read.
 LAUNCHER_VERSION=""
-if [ "$HOST" = launcher ]; then
-    LAUNCHER_VERSION="${TERM_PROGRAM_VERSION:-}"
-    if [ -z "$LAUNCHER_VERSION" ] && [ -f "$INSTALLED_MARK" ]; then
-        read -r LAUNCHER_VERSION < "$INSTALLED_MARK" || :
-        LAUNCHER_VERSION="${LAUNCHER_VERSION##* }"
-        LAUNCHER_VERSION="${LAUNCHER_VERSION%%/*}"
-        case "$LAUNCHER_VERSION" in [0-9]*) ;; *) LAUNCHER_VERSION="" ;; esac
-    fi
+[ "${TERM_PROGRAM:-}" != termux-launcher ] || LAUNCHER_VERSION="${TERM_PROGRAM_VERSION:-}"
+if [ -z "$LAUNCHER_VERSION" ] && [ -f "$INSTALLED_MARK" ]; then
+    read -r LAUNCHER_VERSION < "$INSTALLED_MARK" || :
+    LAUNCHER_VERSION="${LAUNCHER_VERSION##* }"
+    LAUNCHER_VERSION="${LAUNCHER_VERSION%%/*}"
+    case "$LAUNCHER_VERSION" in [0-9]*) ;; *) LAUNCHER_VERSION="" ;; esac
 fi
 
 # not_here sets it to see every row of a name that fits, not the first alone.

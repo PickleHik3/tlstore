@@ -254,11 +254,12 @@ refuses a kept row that has no `min-launcher=` row above it or no digest of its 
   offer to update can show for a build the store then does not give; the store itself follows the
   limit on every launcher.
 - A phone still on tlstore 0.30 takes 2.0.0 for older than 2.0.0-pre.13, and goes by no limit over
-  ssh, until its next `tlstore upgrade`.
+  ssh or in tmux, until its next `tlstore upgrade`.
 - An older launcher that already has a newer build than the kept one is moved back to it by its next
   update: `tlstore` goes by what the list says, not by which number is higher.
 - A hidden part an item needs (`requires`) is an item of its own: keep it too when it changes with it.
-- A Termux package, or an npm item at `latest`, follows its own source and cannot be kept.
+- A Termux package, or an npm item at `latest`, follows its own source and cannot be kept. A bundle has
+  no build of its own: keep what is in it.
 - To stop serving old launchers, delete the kept row and its `SHA256SUMS` lines.
 
 ## Upstream watch
