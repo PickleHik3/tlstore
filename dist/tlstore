@@ -56,7 +56,7 @@
 
 set -u
 
-TLSTORE_VERSION=0.30
+TLSTORE_VERSION=0.31
 
 # The first tlstore whose `update` only refreshes and lists (Revision 19);
 # `upgrade` installs. An engine before it hands an update it has just
@@ -142,10 +142,22 @@ case "$HOST" in
         ;;
 esac
 
-# The launcher's own version, for items that need a recent one. Only the
-# launcher sets it, and an item asking for it passes anywhere else.
-LAUNCHER_VERSION="${TERM_PROGRAM_VERSION:-}"
-[ "$HOST" = launcher ] || LAUNCHER_VERSION=""
+# The launcher's own version, for items that need a recent one: from the
+# environment, or where something else is in it (tmux) or nothing is (ssh),
+# from the app's marker, whose line ends in <version>/<when it was
+# installed>/<language>. An item asking for a version passes where there is
+# none to read.
+LAUNCHER_VERSION=""
+[ "${TERM_PROGRAM:-}" != termux-launcher ] || LAUNCHER_VERSION="${TERM_PROGRAM_VERSION:-}"
+if [ -z "$LAUNCHER_VERSION" ] && [ -f "$INSTALLED_MARK" ]; then
+    read -r LAUNCHER_VERSION < "$INSTALLED_MARK" || :
+    LAUNCHER_VERSION="${LAUNCHER_VERSION##* }"
+    LAUNCHER_VERSION="${LAUNCHER_VERSION%%/*}"
+    case "$LAUNCHER_VERSION" in [0-9]*) ;; *) LAUNCHER_VERSION="" ;; esac
+fi
+
+# not_here sets it to see every row of a name that fits, not the first alone.
+EVERY_ROW=""
 
 # The newest store release: the signed script, the signed catalog and the
 # store program, as GitHub Release assets. The catalog and tlstore itself are
@@ -657,7 +669,7 @@ need_catalog() {
 # as well.
 rows() {
     awk -F "$TAB" -v OFS="$TAB" -v pkgname="$APP_PACKAGE" -v archok="$ARCH_OK" \
-        -v arch="$ARCH" -v host="$HOST" -v lver="$LAUNCHER_VERSION" '
+        -v arch="$ARCH" -v host="$HOST" -v lver="$LAUNCHER_VERSION" -v every="$EVERY_ROW" '
         function prefix_ok(list,   n, i, parts) {
             if (list == "*" || list == "") return 1
             n = split(list, parts, ",")
@@ -691,23 +703,36 @@ rows() {
             for (i = 1; i <= n; i++) if (parts[i] == host) return 1
             return 0
         }
-        function vercmp(a, b,   na, nb, pa, pb, i, n, x, y) {
-            na = split(a, pa, /[._-]/)
-            nb = split(b, pb, /[._-]/)
-            n = (na > nb) ? na : nb
+        # The launcher numbers its versions as semver.org does: 2.0.0-pre.13
+        # comes before 2.0.0, and what follows a + counts for nothing.
+        function is_word(p) { return p !~ /^[0-9]+$/ }
+        function semcmp(a, b,   i, n, na, nb, pa, pb, ra, rb) {
+            sub(/[+].*/, "", a); sub(/[+].*/, "", b)
+            if (i = index(a, "-")) { ra = substr(a, i + 1); a = substr(a, 1, i - 1) }
+            if (i = index(b, "-")) { rb = substr(b, i + 1); b = substr(b, 1, i - 1) }
+            split(a, pa, "."); split(b, pb, ".")
+            for (i = 1; i <= 3; i++)
+                if (pa[i] + 0 != pb[i] + 0) return (pa[i] + 0 > pb[i] + 0) ? 1 : -1
+            if (ra == rb) return 0
+            if (ra == "" || rb == "") return (ra == "") ? 1 : -1
+            na = split(ra, pa, "."); nb = split(rb, pb, ".")
+            n = (na < nb) ? na : nb
             for (i = 1; i <= n; i++) {
-                x = (i <= na) ? pa[i] + 0 : 0
-                y = (i <= nb) ? pb[i] + 0 : 0
-                if (x > y) return 1
-                if (x < y) return -1
+                if (is_word(pa[i]) != is_word(pb[i])) return is_word(pa[i]) ? 1 : -1
+                if (is_word(pa[i])) {
+                    if (pa[i] "" != pb[i] "") return (pa[i] "" > pb[i] "") ? 1 : -1
+                } else if (pa[i] + 0 != pb[i] + 0) return (pa[i] + 0 > pb[i] + 0) ? 1 : -1
             }
-            return 0
+            return (na > nb) ? 1 : (na < nb) ? -1 : 0
         }
         function launcher_ok(list,   want) {
             want = optval(list, "min-launcher")
             if (want == "") return 1
             if (lver == "") return 1
-            return vercmp(lver, want) >= 0
+            # A build from source keeps the number the source had, older than
+            # what it is: only its first number says which launcher it is.
+            if (lver ~ /[+](dev|rel)/) return int(lver) >= int(want)
+            return semcmp(lver, want) >= 0
         }
         function applies() {
             if ($0 ~ /^[ \t]*#/ || $0 ~ /^[ \t]*$/ || NF < 10) return 0
@@ -727,9 +752,23 @@ rows() {
         NR == FNR { if (applies()) here[$1] = 1; next }
         !applies() { next }
         $2 == "npm-musl" && !musl_ready($9) { next }
-        seen[$1]++ { next }
+        seen[$1]++ && every == "" { next }
         { for_arch(); print }
     ' "$CATALOG" "$CATALOG"
+}
+
+# not_here <name> — why a name has no row here: it waits for a newer launcher,
+# or the list does not have it.
+not_here() {
+    # The last of its rows is the one for the oldest launchers.
+    nh_row=$(LAUNCHER_VERSION="" EVERY_ROW=1 rows | awk -F "$TAB" -v want="$1" '$1 == want { r = $0 } END { print r }')
+    nh_least=""
+    [ -z "$nh_row" ] || nh_least=$(opt "$(field "$nh_row" 9)" min-launcher)
+    if [ -n "$nh_least" ]; then
+        printf '%s\n' "$1 needs launcher version $nh_least or newer"
+    else
+        printf '%s\n' "$1 ${2:-is not in the list}"
+    fi
 }
 
 # The rows a user picks from. The rest are plumbing: parts other items pull in,
@@ -3622,7 +3661,7 @@ cmd_info() {
     done
     [ -n "$ci_want" ] || { err "info needs one name"; return 2; }
     need_catalog
-    load_item "$ci_want" || { err "$ci_want is not in the list"; return 1; }
+    load_item "$ci_want" || { err "$(not_here "$ci_want")"; return 1; }
     ci_files=$(item_targets "$it_name" "$it_kind" "$it_target" "$it_source" "$it_options")
     ci_where="$ci_files"
     case "$it_kind" in
@@ -4006,7 +4045,7 @@ cmd_readme() {
         -*) err "unknown option: $1"; return 2 ;;
     esac
     need_catalog
-    load_item "$1" || { err "$1 is not in the list"; return 1; }
+    load_item "$1" || { err "$(not_here "$1")"; return 1; }
     if [ "$it_readme" != "-" ]; then
         readme_resolve_pinned && { printf '%s\n' "$RD_PATH"; return 0; }
         return 1
@@ -4120,7 +4159,7 @@ cmd_readme_asset() {
         -*) err "unknown option: $1"; return 2 ;;
     esac
     need_catalog
-    load_item "$1" || { err "$1 is not in the list"; return 1; }
+    load_item "$1" || { err "$(not_here "$1")"; return 1; }
     readme_asset_fetch "$2" 0
 }
 
@@ -4816,7 +4855,7 @@ plan_build_install() {
     done
     for bi_n in $bi_names; do
         pb_row "$bi_n"
-        [ "$prw_kind" != "-" ] || { err "$bi_n is not in the list"; return 1; }
+        [ "$prw_kind" != "-" ] || { err "$(not_here "$bi_n")"; return 1; }
         case "$prw_flags" in *r*) err "$bi_n was retired"; return 1 ;; esac
         case "$prw_flags" in *h*) err "$bi_n is part of another item"; return 1 ;; esac
     done
@@ -4959,7 +4998,7 @@ EOF
         bu_have="${bu_have%%"|"*}"
         pb_row "$bu_n"
         if [ "$prw_kind" = "-" ]; then
-            [ "$PLAN_TSV" = 1 ] || say "$bu_n is no longer in the list"
+            [ "$PLAN_TSV" = 1 ] || say "$(not_here "$bu_n" "is no longer in the list")"
             continue
         fi
         case "$prw_flags" in
