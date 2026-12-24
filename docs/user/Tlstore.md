@@ -418,6 +418,9 @@ An item that belongs to one of them is filtered out completely everywhere else: 
 not found by a search, and `tlstore info` says it is not in the list. `tlstore doctor` prints an
 `App` line naming what tlstore thinks it is running in.
 
+Some builds need a recent launcher. An older launcher keeps the last build that works with it, or,
+when there is none, `tlstore info` names the launcher version the item needs.
+
 tlstore works this out from the environment the launcher sets, and, when a session came in over
 ssh and carries nothing, from the file the app writes each time it starts. Set `TLSTORE_HOST` to
 `launcher` or `termux` to say it yourself.

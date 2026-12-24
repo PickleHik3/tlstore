@@ -56,7 +56,7 @@
 
 set -u
 
-TLSTORE_VERSION=0.30
+TLSTORE_VERSION=0.31
 
 # The first tlstore whose `update` only refreshes and lists (Revision 19);
 # `upgrade` installs. An engine before it hands an update it has just
@@ -743,6 +743,19 @@ rows() {
         seen[$1]++ { next }
         { for_arch(); print }
     ' "$CATALOG" "$CATALOG"
+}
+
+# not_here <name> — why a name has no row here: it waits for a newer launcher,
+# or the list does not have it.
+not_here() {
+    nh_row=$(LAUNCHER_VERSION="" row "$1")
+    nh_least=""
+    [ -z "$nh_row" ] || nh_least=$(opt "$(field "$nh_row" 9)" min-launcher)
+    if [ -n "$nh_least" ]; then
+        printf '%s\n' "$1 needs launcher version $nh_least or newer"
+    else
+        printf '%s\n' "$1 ${2:-is not in the list}"
+    fi
 }
 
 # The rows a user picks from. The rest are plumbing: parts other items pull in,
@@ -3635,7 +3648,7 @@ cmd_info() {
     done
     [ -n "$ci_want" ] || { err "info needs one name"; return 2; }
     need_catalog
-    load_item "$ci_want" || { err "$ci_want is not in the list"; return 1; }
+    load_item "$ci_want" || { err "$(not_here "$ci_want")"; return 1; }
     ci_files=$(item_targets "$it_name" "$it_kind" "$it_target" "$it_source" "$it_options")
     ci_where="$ci_files"
     case "$it_kind" in
@@ -4019,7 +4032,7 @@ cmd_readme() {
         -*) err "unknown option: $1"; return 2 ;;
     esac
     need_catalog
-    load_item "$1" || { err "$1 is not in the list"; return 1; }
+    load_item "$1" || { err "$(not_here "$1")"; return 1; }
     if [ "$it_readme" != "-" ]; then
         readme_resolve_pinned && { printf '%s\n' "$RD_PATH"; return 0; }
         return 1
@@ -4133,7 +4146,7 @@ cmd_readme_asset() {
         -*) err "unknown option: $1"; return 2 ;;
     esac
     need_catalog
-    load_item "$1" || { err "$1 is not in the list"; return 1; }
+    load_item "$1" || { err "$(not_here "$1")"; return 1; }
     readme_asset_fetch "$2" 0
 }
 
@@ -4829,7 +4842,7 @@ plan_build_install() {
     done
     for bi_n in $bi_names; do
         pb_row "$bi_n"
-        [ "$prw_kind" != "-" ] || { err "$bi_n is not in the list"; return 1; }
+        [ "$prw_kind" != "-" ] || { err "$(not_here "$bi_n")"; return 1; }
         case "$prw_flags" in *r*) err "$bi_n was retired"; return 1 ;; esac
         case "$prw_flags" in *h*) err "$bi_n is part of another item"; return 1 ;; esac
     done
@@ -4972,7 +4985,7 @@ EOF
         bu_have="${bu_have%%"|"*}"
         pb_row "$bu_n"
         if [ "$prw_kind" = "-" ]; then
-            [ "$PLAN_TSV" = 1 ] || say "$bu_n is no longer in the list"
+            [ "$PLAN_TSV" = 1 ] || say "$(not_here "$bu_n" "is no longer in the list")"
             continue
         fi
         case "$prw_flags" in

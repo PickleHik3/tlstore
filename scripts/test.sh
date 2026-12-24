@@ -174,6 +174,9 @@ write_catalog() {
         printf 'termuxonly\tbinary\t1\t*\tfile://%s/other.bin\t%s\t~/.local/bin/termuxonly\t-\thost=termux\tOnly in the plain app.\t%s\n' "$FX" "$(sha "$FX/other.bin")" "$R5_NONE"
         printf 'recentonly\tbinary\t1\t*\tfile://%s/twin.bin\t%s\t~/.local/bin/recentonly\t-\tmin-launcher=0.3.0\tWants a recent app.\t%s\n' "$FX" "$(sha "$FX/twin.bin")" "$R5_NONE"
         printf 'fromprerelease\tbinary\t1\t*\tfile://%s/twin.bin\t%s\t~/.local/bin/fromprerelease\t-\tmin-launcher=2.0.0-pre.13\tWants a pre-release.\t%s\n' "$FX" "$(sha "$FX/twin.bin")" "$R5_NONE"
+        # The newest build, and the one kept for the launchers before it.
+        printf 'twobuilds\tbinary\t2\t*\tfile://%s/twin.bin\t%s\t~/.local/bin/twobuilds\t-\tmin-launcher=2.0.0-pre.13\tHas a build for older apps.\t%s\n' "$FX" "$(sha "$FX/twin.bin")" "$R5_NONE"
+        printf 'twobuilds\tbinary\t1\t*\tfile://%s/other.bin\t%s\t~/.local/bin/twobuilds\t-\tkept=1\tHas a build for older apps.\t%s\n' "$FX" "$(sha "$FX/other.bin")" "$R5_NONE"
         # A file and a pkg item, retired (hidden=1;retired=1) when this
         # function is asked to, everything else about their rows unchanged —
         # the retirement tests install one, retire it, and check what update
@@ -884,6 +887,34 @@ run_suite() {
     TPV_KNOB=0.3.0-pre.4
     tl list
     expect_no_out "a pre-release does not see an item for its release" "recentonly"
+    # Asked for by name, it says what is needed rather than that there is no such item.
+    TP_KNOB=termux-launcher
+    TPV_KNOB=0.2.39
+    tl info recentonly
+    expect_status "info on an item for a newer launcher fails" 1
+    expect_out "and says which launcher it needs" "recentonly needs launcher version 0.3.0 or newer"
+    TP_KNOB=termux-launcher
+    TPV_KNOB=0.2.39
+    tl install recentonly -y
+    expect_status "installing it is refused" 1
+    expect_out "for the same reason" "recentonly needs launcher version 0.3.0 or newer"
+    # An item with a build kept for older launchers: each gets its own, and a newer launcher
+    # moves on to the newer build.
+    TP_KNOB=termux-launcher
+    TPV_KNOB=2.0.0-pre.12
+    tl install twobuilds -y
+    expect_status "an older launcher installs the kept build" 0
+    if cmp -s "$FX/other.bin" "$TESTHOME/.local/bin/twobuilds"; then pass; else fail "it is the kept one"; fi
+    TP_KNOB=termux-launcher
+    TPV_KNOB=2.0.0-pre.12
+    tl update --check
+    expect_no_out "and has no update waiting" "twobuilds"
+    TP_KNOB=termux-launcher
+    TPV_KNOB=2.0.0-pre.13
+    tl update twobuilds -y
+    expect_status "a newer launcher updates it" 0
+    if cmp -s "$FX/twin.bin" "$TESTHOME/.local/bin/twobuilds"; then pass; else fail "to the newest build"; fi
+    tl remove twobuilds -y
 
     # --- the plan (Revision 13): plan_build called directly, PLAN read back ---
     T=$'\t'
@@ -4981,6 +5012,41 @@ bn_before="$(sha "$BN_ROOT/SHA256SUMS") $(sha "$BN_ROOT/scripts/items.tsv")"
 OUT="$(cd "$BN_ROOT" && bash scripts/bins-record.sh bins-2026.09.30 assets 2>"$BN_ROOT/record.err")"; ST=$?
 if [ "$ST" != 0 ]; then pass; else fail "an x86_64 build without its aarch64 one is refused"; fi
 if [ "$bn_before" = "$(sha "$BN_ROOT/SHA256SUMS") $(sha "$BN_ROOT/scripts/items.tsv")" ]; then pass; else fail "and nothing is changed"; fi
+# --- keep-older.sh: a build stays for older launchers while the next one moves on ---
+cp "$repo/scripts/keep-older.sh" "$repo/scripts/build-catalog.sh" "$BN_ROOT/scripts/"
+rm -f "$BN_ROOT/assets/"*
+printf 'btop before\n' > "$BN_ROOT/assets/btop-aarch64"
+printf 'btop before, x86_64\n' > "$BN_ROOT/assets/btop-x86_64"
+bn_old="$(sha "$BN_ROOT/assets/btop-aarch64")"; bn_old_x86="$(sha "$BN_ROOT/assets/btop-x86_64")"
+printf '%s  btop-aarch64\n%s  btop-x86_64\n' "$bn_old" "$bn_old_x86" > "$BN_ROOT/SHA256SUMS"
+bn_rest='-	-	host=launcher	A monitor.	Tools	-	0	-	-	-	-	-	-	-	-	-	-	-	1	-	-'
+printf 'btop\tbinary\t1.4.7+tl.1\t*\tbinaries:btop@bins-1\t%s\n' "$bn_rest" > "$BN_ROOT/scripts/items.tsv"
+OUT="$(bash "$BN_ROOT/scripts/keep-older.sh" btop nonsense 2>&1)"; ST=$?
+expect_status "keep-older.sh wants a launcher version" 2
+OUT="$(bash "$BN_ROOT/scripts/keep-older.sh" nosuch 2.0.0 2>&1)"; ST=$?
+expect_status "and an item that is there" 1
+OUT="$(bash "$BN_ROOT/scripts/keep-older.sh" btop 2.0.0-pre.13 2>&1)"; ST=$?
+expect_status "keep-older.sh" 0
+printf 'btop after\n' > "$BN_ROOT/assets/btop-aarch64"
+printf 'btop after, x86_64\n' > "$BN_ROOT/assets/btop-x86_64"
+OUT="$(cd "$BN_ROOT" && bash scripts/bins-record.sh bins-2 assets 2>&1)"; ST=$?
+expect_status "bins-record.sh after it" 0
+OUT="$(cd "$BN_ROOT" && bash scripts/build-catalog.sh 2>&1)"; ST=$?
+expect_status "build-catalog.sh with a kept row" 0
+bn_rows="$(awk -F '\t' '$1 == "btop" { print $3, $5, $6, $9 }' "$BN_ROOT/dist/catalog.tsv")"
+bn_want="1.4.7+tl.2 binaries:btop@bins-2 $(sha "$BN_ROOT/assets/btop-aarch64") host=launcher;min-launcher=2.0.0-pre.13;x86_64:digest=$(sha "$BN_ROOT/assets/btop-x86_64")
+1.4.7+tl.1 binaries:btop@bins-1 $bn_old host=launcher;kept=1;x86_64:digest=$bn_old_x86"
+if [ "$bn_rows" = "$bn_want" ]; then pass; else fail "the newest build is for the newer launcher, the kept one keeps its tag and digests" "$bn_rows"; fi
+# A second one: both older builds stay, newest first.
+OUT="$(bash "$BN_ROOT/scripts/keep-older.sh" btop 2.1.0 2>&1)"; ST=$?
+expect_status "keep-older.sh again" 0
+bn_rows="$(awk -F '\t' '{ print $3, $8 }' "$BN_ROOT/scripts/items.tsv")"
+if [ "$bn_rows" = "1.4.7+tl.2 host=launcher;min-launcher=2.1.0
+1.4.7+tl.2 host=launcher;min-launcher=2.0.0-pre.13;kept=1
+1.4.7+tl.1 host=launcher;kept=1" ]; then pass; else fail "each build keeps the launchers it had" "$bn_rows"; fi
+grep -v '@bins-1$' "$BN_ROOT/SHA256SUMS" > "$BN_ROOT/sums" && mv "$BN_ROOT/sums" "$BN_ROOT/SHA256SUMS"
+OUT="$(cd "$BN_ROOT" && bash scripts/build-catalog.sh 2>&1)"; ST=$?
+expect_status "a kept row without its digest stops the catalog" 1
 rm -rf "$BN_ROOT"
 
 # --- herdr-nightglass and the herdr-app start script ---------------------------------------------
@@ -5233,6 +5299,8 @@ uw_items() {
         printf '# a comment line\n'
         printf 'herdr\tarchive\t%s\t*\tbinaries:herdr@bins-1\t%s\n' "$1" "$uw_tail"
         printf 'kitten\tbinary\t%s\t*\tbinaries:kitten@bins-1\t%s\n' "$uw_kitten" "$uw_tail"
+        # A build kept for older launchers: never looked at, never moved.
+        printf 'herdr\tarchive\t0.0.1\t*\tbinaries:herdr@bins-0\t-\t-\tkept=1\tTools\t-\n'
     } > "$UW/scripts/items.tsv"
 }
 # The last store release still has herdr at upstream's plain version, under an older tag.
@@ -5240,7 +5308,10 @@ printf 'herdr\tbinary\t%s\t*\tbinaries:herdr@bins-0\n' "$uw_herdr" > "$UW/dist/c
 uw() { OUT="$(UW_FX="$UW/fx" PATH="$UW/bin:$PATH" bash "$UW/scripts/upstream-watch.sh" "$@" 2>&1)"; ST=$?; }
 # uw_col <item> <column> — a column of the item's --check --tsv line in OUT.
 uw_col() { printf '%s\n' "$OUT" | awk -F '\t' -v i="$1" -v c="$2" '$1 == i { print $c }'; }
-uw_ver() { awk -F '\t' -v i="$1" '$1 == i { print $3 }' "$UW/scripts/items.tsv"; }
+uw_ver() {
+    awk -F '\t' -v i="$1" '$1 == i && $8 == "kept=1" && $3 != "0.0.1" { print "the kept row moved" }
+        $1 == i && $8 != "kept=1" { print $3 }' "$UW/scripts/items.tsv"
+}
 
 printf 'herdrdev/herdr v%s\nkovidgoyal/kitty v%s\n' "$uw_herdr" "$uw_kitten" > "$UW/fx/latest"
 uw_items "$uw_herdr+tl.3"

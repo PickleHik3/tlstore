@@ -272,8 +272,12 @@ Catalog: new `options` key `host=<comma list of launcher|termux>`; absent means 
 whose host does not match is filtered in `rows()` exactly like the arch filter — never listed,
 searched, browsed or installable, `info` says "not in the list". Optional `min-launcher=X.Y.Z`
 compares against `TERM_PROGRAM_VERSION` (the launcher's versionName) as semver.org orders versions
-(`2.0.0-pre.13` before `2.0.0`), and passes when that is unset. For a build
-from source (`+dev`, `+rel`) only the first number counts.
+(`2.0.0-pre.13` before `2.0.0`), and passes when that is unset. For a build from source (`+dev`,
+`+rel`) only the first number counts. From tlstore 0.31, an item asked for by name that only a
+newer launcher may have is refused with "needs launcher version X.Y.Z or newer". An item may have
+several rows: the first one that fits is the item, so a newer build with a `min-launcher` stands
+above the build kept for the launchers before it (`kept=1`, a mark for the maintainer's scripts
+alone; `docs/maintainer/catalog.md`, "A build that needs a newer launcher").
 `items.tsv`: both `fastfetch` rows gain `host=launcher`. `doctor` prints an `App` line:
 `Termux Launcher 0.2.40 (com.termux)` or `Termux (com.termux)`.
 

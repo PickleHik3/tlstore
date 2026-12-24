@@ -123,10 +123,11 @@ latest_tag() {
     fi
 }
 
-# The version every items.tsv row of the item carries, or "mixed" when they differ.
+# The version every items.tsv row of the item carries, or "mixed" when they differ. A row kept for
+# older launchers (kept=1, scripts/keep-older.sh) stays at its build and is not looked at.
 row_version() {
     awk -F '\t' -v i="$1" '
-        /^#/ || NF < 5 { next }
+        /^#/ || NF < 5 || index(";" $8 ";", ";kept=1;") > 0 { next }
         $1 == i { if (v == "") v = $3; else if (v != $3) v = "mixed" }
         END { print (v == "" ? "-" : v) }' "$items"
 }
@@ -301,7 +302,7 @@ bump() {
 
     tmp_items="$(mktemp)"
     awk -F '\t' -v OFS='\t' -v i="$item" -v ver="$row_ver" -v url="$url" -v style="$style" '
-        /^#/ || NF < 5 || $1 != i { print; next }
+        /^#/ || NF < 5 || $1 != i || index(";" $8 ";", ";kept=1;") > 0 { print; next }
         { $3 = ver; if (style == "url") $5 = url; print }' "$items" > "$tmp_items"
     cat "$tmp_items" > "$items"
     rm -f "$tmp_items"

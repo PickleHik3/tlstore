@@ -54,7 +54,11 @@
 #           wrapper's exec line before "$@", unquoted, so plain words only;
 #           env= and tz=1 go in the same wrapper),
 #           host=launcher|termux (comma list; absent means both),
-#           min-launcher=X.Y.Z (the oldest launcher that may have it),
+#           min-launcher=X.Y.Z (the oldest launcher that may have it; a
+#           pre-release, 2.0.0-pre.13, comes before its release),
+#           kept=1 (an older build kept for the launchers before the row
+#           above it: scripts/keep-older.sh writes it and its digests, and
+#           no bump moves it),
 #           priv=shizuku (binary only: the launcher runs it as the Shizuku
 #           shell user through its privileged lane. The program lands off PATH
 #           under ~/.local/lib/tlstore/priv/<name> and a wrapper at
