@@ -229,6 +229,39 @@ scripts' behaviour on fixtures; the recipe itself is exercised only by the workf
 reads the processor from what `build-asset.sh` derives (`TL_ARCH`, `TL_TRIPLE`, `TL_ANDROID_ABI`,
 `TL_GOARCH`, `TL_TERMUX_ARCH`, `TL_ALPINE_ARCH`), never from a literal, so it builds for both.
 
+## A build that needs a newer launcher
+
+When the next build of an item works only with a newer launcher, keep the present one for the
+launchers before it, then build:
+
+```sh
+scripts/keep-older.sh mesa-wayland-egl 2.0.0-pre.13   # the launcher the next build needs
+git commit -am "chore(items): keep mesa-wayland-egl's build for launchers before 2.0.0-pre.13"
+gh workflow run build.yml -f tools=mesa-wayland-egl
+```
+
+The item then has two rows in `items.tsv`. The first carries `min-launcher=` and moves with every
+later build; the one below it carries `kept=1` and stays at its tag. The digests of all it names
+(the build, its picture, readme and demo) are on lines of their own in `SHA256SUMS`, ending in
+`@<tag>`. `tlstore` takes the first row that fits the launcher it runs in, so an older launcher
+installs and stays on the kept build, and moves on once the launcher is updated. `build-catalog.sh`
+refuses a kept row that has no `min-launcher=` row above it or no digest of its own.
+`bins-record.sh` and `upstream-watch.sh` leave it alone. Its `bins-…` release must stay published.
+
+- Name the launcher version that is out, or the next one's: until that is released, only builds from
+  source get the new build.
+- The launchers up to 2.0.0-pre.12 read the list for their own pages without the limit. There the
+  offer to update can show for a build the store then does not give; the store itself follows the
+  limit on every launcher.
+- A phone still on tlstore 0.30 takes 2.0.0 for older than 2.0.0-pre.13, and goes by no limit over
+  ssh or in tmux, until its next `tlstore upgrade`.
+- An older launcher that already has a newer build than the kept one is moved back to it by its next
+  update: `tlstore` goes by what the list says, not by which number is higher.
+- A hidden part an item needs (`requires`) is an item of its own: keep it too when it changes with it.
+- A Termux package, or an npm item at `latest`, follows its own source and cannot be kept. A bundle has
+  no build of its own: keep what is in it.
+- To stop serving old launchers, delete the kept row and its `SHA256SUMS` lines.
+
 ## Upstream watch
 
 herdr, btop, fastfetch, kitten, tuios, sigye and fisher follow their upstream's latest stable release

@@ -127,8 +127,8 @@ EOF
 
     # The rest of what install.sh calls, so a PATH that excludes minisign's
     # real directory does not also take away curl, mktemp, cp, sed, ...
-    for t in uname curl mkdir cp mv chmod ln rm sed head mktemp; do
-        p="$(command -v "$t" 2>/dev/null || true)"
+    for t in uname curl mkdir cp mv chmod ln rm sed head mktemp printf; do
+        p="$(type -P "$t" || true)"
         [ -z "$p" ] || ln -sf "$p" "$FIXBIN/$t"
     done
 

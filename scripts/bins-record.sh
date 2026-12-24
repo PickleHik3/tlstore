@@ -119,7 +119,8 @@ awk -F '\t' -v OFS='\t' -v tag="$tag" -v rebuilt=" $rebuilt " -v changed=" $chan
     /^#/ || NF < 5 { print; next }
     {
         src = $5
-        if (index(src, "binaries:") != 1) { print; next }
+        # A build kept for older launchers stays where it is (scripts/keep-older.sh).
+        if (index(src, "binaries:") != 1 || index(";" $8 ";", ";kept=1;") > 0) { print; next }
         rest = substr(src, 10)
         asset = rest; sub(/@[^@]*$/, "", asset)
         if (index(asset, "/") > 0) { print; next }

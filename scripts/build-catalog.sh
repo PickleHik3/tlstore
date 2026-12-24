@@ -112,14 +112,16 @@ source_digest() {
                 */*) key="$asset" ;;
                 *) key="$asset-$arch" ;;
             esac
+            # What a kept row names has moved on since: it has lines of its own.
+            [ "$kept" != 1 ] || key="$key@${tag##*@}"
             if [ -z "${binary_digest["$key"]:-}" ]; then
-                echo "$key is not in $sums (for $name)" >&2
+                echo "$key is not in $sums (for $name)$([ "$kept" != 1 ] || echo "; scripts/keep-older.sh writes it for a kept row")" >&2
                 return 1
             fi
             echo "${binary_digest["$key"]}"
             ;;
         http://*|https://*)
-            path="$fetched/$name.payload"
+            path="$fetched/$(printf '%s' "$source" | sha256sum | cut -d' ' -f1).payload"
             if [ ! -f "$path" ]; then
                 if ! curl -fsSL -o "$path" "$source"; then
                     rm -f "$path"
@@ -159,7 +161,7 @@ optval() {
 # the row's own bare binaries: asset counts only once SHA256SUMS has its
 # <asset>-x86_64 line, which bins-record.sh writes when that build is published.
 x86_64_digest() {
-    local kind="$1" source="$2" options="$3" name="$4" own asset
+    local kind="$1" source="$2" options="$3" name="$4" own asset tag
     case "$kind" in binary|archive|skill) ;; *) return 0 ;; esac
     own="$(optval "$options" x86_64:source)"
     if [ -n "$own" ]; then
@@ -167,11 +169,13 @@ x86_64_digest() {
         return
     fi
     case "$source" in
-        binaries:*) asset="${source#binaries:}"; asset="${asset%@*}" ;;
+        binaries:*) asset="${source#binaries:}"; tag="${asset##*@}"; asset="${asset%@*}" ;;
         *) return 0 ;;
     esac
     case "$asset" in */*) return 0 ;; esac
-    printf '%s' "${binary_digest["$asset-x86_64"]:-}"
+    asset="$asset-x86_64"
+    [ "$kept" != 1 ] || asset="$asset@$tag"
+    printf '%s' "${binary_digest["$asset"]:-}"
 }
 
 # --- rows -----------------------------------------------------------------
@@ -190,6 +194,8 @@ trap 'rm -f "$tmp"; rm -rf "$fetched"' EXIT
 failed=0
 count=0
 featured_names=""
+kept=""
+limited=" "
 while IFS=$'\t' read -r name kind version prefixes source target requires options summary \
     category upstream setup standfirst does1 does2 does3 try notes \
     author licence size picture demo featured readme_skip readme || [ -n "${name:-}" ]; do
@@ -219,6 +225,16 @@ while IFS=$'\t' read -r name kind version prefixes source target requires option
                 ;;
         esac
     fi
+    # A row kept for older launchers (scripts/keep-older.sh) is reached only past one that asks for
+    # a newer launcher.
+    kept="$(optval "$options" kept)"
+    if [ "$kept" = 1 ]; then
+        case "$limited" in
+            *" $name "*) ;;
+            *) echo "$name: a kept=1 row needs a row above it with min-launcher=" >&2; failed=1; continue ;;
+        esac
+    fi
+    [ -z "$(optval "$options" min-launcher)" ] || limited="$limited$name "
     # Revision 15: pkg-size=<download MB>,<disk MB> is what scripts/pkg-weight.py prints for the
     # item's Termux packages, pkg-what= names them for the sentence and means nothing without it,
     # and repo=1 marks a pkg item whose package adds a package source.
