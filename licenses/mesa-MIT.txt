@@ -1,7 +1,9 @@
-Mesa (https://www.mesa3d.org), the part this repository redistributes: libEGL_mesa.so.0, built
-from Mesa under the MIT licence with recipes/cross/0001-mesa-egl-wayland-kopper-dri2-without-render-node.patch.
+Mesa (https://www.mesa3d.org), the parts this repository redistributes: libEGL_mesa.so.0,
+libgallium and Turnip (libvulkan_freedreno.so), built from Mesa under the MIT licence with
+recipes/cross/0001-mesa-egl-wayland-kopper-dri2-without-render-node.patch and the three patches after it.
+LLVM is linked into libgallium: licenses/llvm-Apache-2.0-with-exceptions.txt.
 Mesa as a whole mixes licences file by file (docs/license.rst in its source); the EGL
-platform code in this library is MIT.
+platform code, the Gallium drivers built here and Turnip are MIT.
 
 MIT License
 

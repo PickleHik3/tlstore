@@ -4,12 +4,17 @@
 #
 # Under Termux Launcher's Wayland Display there is no DRM render node, so stock Mesa's Wayland EGL
 # falls back to llvmpipe. 0001-mesa-egl-wayland-kopper-dri2-without-render-node.patch (the patch
-# Termux's packages/mesa would carry as 0020) makes the Wayland platform take the wl_shm + kopper
+# Termux's packages/mesa would carry as 0021) makes the Wayland platform take the wl_shm + kopper
 # path with the GPU's Vulkan device when LIBGL_KOPPER_DRI2=1 is set, the way X11 already does. It
-# touches src/egl/drivers/dri2/platform_wayland.c only, so libEGL_mesa.so.0 is the EGL library of
-# the overlay; every library not in the overlay stays the stock one.
+# touches src/egl/drivers/dri2/platform_wayland.c only.
 #
-# 0002-mesa-vulkan-wsi-wayland-acquire-fence.patch (0021 in packages/mesa) lets the Vulkan
+# The overlay carries its own libgallium-<version>.so, the driver library libEGL_mesa.so.0 names by
+# version, so it keeps working when Termux moves its mesa package. LLVM is linked
+# into it: Termux's build loads libLLVM.so, whose next major version would break a copy the same
+# way, and without LLVM there is no llvmpipe, which Mesa falls back to on a GPU Turnip does not
+# drive. Libraries not in the overlay stay the stock ones.
+#
+# 0002-mesa-vulkan-wsi-wayland-acquire-fence.patch (0022 in packages/mesa) lets the Vulkan
 # Wayland WSI hand each frame's "GPU finished" sync_file to the compositor over
 # zwp_linux_explicit_synchronization_v1, and stay on dma-bufs under MESA_VK_WSI_DEBUG=sw when the
 # compositor takes those fences. Turnip on KGSL has no DRM syncobj and pong-class kernels have no
@@ -17,14 +22,14 @@
 # into each Vulkan driver, so the overlay also carries Turnip (libvulkan_freedreno.so) and an ICD
 # file naming it; Zink presents through the same WSI.
 #
-# 0003-mesa-vulkan-wsi-wayland-host-buffers.patch (0022 in packages/mesa) makes a Vulkan swapchain
+# 0003-mesa-vulkan-wsi-wayland-host-buffers.patch (0023 in packages/mesa) makes a Vulkan swapchain
 # draw into buffers the compositor lends over its private tl_buffer_pool_v1 protocol, so the
 # compositor shows each frame without copying it: the WSI asks for one buffer per image, blits
 # each frame (a BGRA one converted to RGBA) into it with the GPU, and follows the row length the
 # compositor picked. A compositor without the protocol, a refusal, or TL_NO_HOST_BUFFERS=1 in the
 # app's environment leaves the stock swapchain. GL apps on Zink present through the same WSI.
 #
-# 0004-mesa-egl-wayland-swrast-host-buffers.patch (0023 in packages/mesa) does the same for the
+# 0004-mesa-egl-wayland-swrast-host-buffers.patch (0024 in packages/mesa) does the same for the
 # EGL Wayland software-presenting path (virgl: GALLIUM_DRIVER=virpipe, LIBGL_DRI3_DISABLE=1,
 # LIBGL_KOPPER_DISABLE=1): with tl_buffer_pool_v1 version 2 (allocate_cpu) each back buffer is a
 # CPU-writable dma-buf the compositor lends, written with DMA_BUF_IOCTL_SYNC brackets and wrapped
@@ -40,6 +45,7 @@
 #
 # Output: $TL_OUT/mesa-wayland-egl, a .tar.gz with, at its top level,
 #   lib/libEGL_mesa.so.0   the patched library
+#   lib/libgallium-<version>.so                     its driver library, LLVM linked in
 #   lib/libvulkan_freedreno.so                      Turnip with the patched WSI (aarch64 only)
 #   share/vulkan/icd.d/freedreno_icd.<arch>.json    its ICD file, naming it by absolute path
 #   MESA_VERSION           one line, the Termux mesa package version (as dpkg reports it) built from
@@ -49,11 +55,13 @@
 #                          check lent frames. Built against the same Termux prefix as Mesa, needing only
 #                          libEGL, libGLESv2, libwayland-client and libwayland-egl.
 #
-# EVERY TERMUX MESA BUMP: the patched library must be built from the same Mesa as the stock
-# libgallium it loads beside (its DT_NEEDED names libgallium-<version>.so). When Termux moves its
-# mesa package, move the two pins below together (TERMUX_PACKAGES_COMMIT to a termux-packages
-# commit that has the new mesa; MESA_VERSION to that package's version), check the patch still
-# applies, and rebuild the item. The launcher reads MESA_VERSION to know when the overlay is stale.
+# A TERMUX MESA BUMP needs no rebuild. To move to a newer Mesa, change the two pins below together
+# (TERMUX_PACKAGES_COMMIT to a termux-packages commit that has it; MESA_VERSION to that package's
+# version), check the patches still apply, and rebuild the item. bins-record.sh raises only the last
+# number of the version in scripts/items.tsv: put the new Mesa version in by hand once the build is
+# recorded, never before it, and before the store release. The launcher takes 26.3.3 and later to
+# mean the overlay has its own libgallium; launchers from before that read MESA_VERSION and use the
+# overlay only beside that same Mesa.
 #
 # The library has the com.termux prefix baked in (its tmp directory, its search path), so this is
 # the com.termux edition's build only. Env: TL_ARCH (aarch64 default, or x86_64), TL_OUT,
@@ -62,9 +70,12 @@ set -euo pipefail
 
 # The one pin: the Termux mesa package version this overlay targets. The commit below must have
 # exactly that version; the script stops if the package it builds reports another.
-MESA_VERSION=${MESA_VERSION:-26.3.1}
+MESA_VERSION=${MESA_VERSION:-26.3.3}
 TERMUX_PACKAGES_URL="https://github.com/termux/termux-packages.git"
-TERMUX_PACKAGES_COMMIT=${TERMUX_PACKAGES_COMMIT:-d85d18f456d732d26d8b87d826155c2ced0342e8}   # mesa 26.3.1, 2026-11-23
+TERMUX_PACKAGES_COMMIT=${TERMUX_PACKAGES_COMMIT:-737ee7771f3e85983cd8a5c04c594841955f842c}   # mesa 26.3.3, 2026-12-24
+# The LLVM linked into libgallium: whatever libllvm-static Termux has on the day. The script stops if
+# it is another release, so README.md's licence list names the one shipped.
+LLVM_VERSION=${LLVM_VERSION:-21.1.8}
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
 PATCH="$SCRIPT_DIR/0001-mesa-egl-wayland-kopper-dri2-without-render-node.patch"
@@ -81,7 +92,7 @@ TL_ARCH=${TL_ARCH:-aarch64}
 TL_TERMUX_ARCH=${TL_TERMUX_ARCH:-$TL_ARCH}
 case "$TL_TERMUX_ARCH" in aarch64|x86_64) ;; *) echo "error: unsupported architecture $TL_TERMUX_ARCH" >&2; exit 2 ;; esac
 
-for tool in git docker dpkg-deb tar gzip; do
+for tool in git docker dpkg-deb readelf tar gzip; do
     command -v "$tool" >/dev/null 2>&1 || { echo "error: $tool is required" >&2; exit 1; }
 done
 
@@ -112,19 +123,34 @@ case "$MESA_VERSION" in
     *) echo "error: termux-packages $TERMUX_PACKAGES_COMMIT has mesa $pkg_version, not $MESA_VERSION" >&2; exit 1 ;;
 esac
 
-# 0020 is free in Termux's mesa directory, and sorts after 0012, whose context the patch carries.
-patch_name=0020-egl-wayland-kopper-dri2-without-render-node.patch
+# 0021 is free in Termux's mesa directory, and sorts after 0012, whose context the patch carries.
+patch_name=0021-egl-wayland-kopper-dri2-without-render-node.patch
 [ ! -e "$src/packages/mesa/$patch_name" ] || { echo "error: packages/mesa already has $patch_name" >&2; exit 1; }
 cp "$PATCH" "$src/packages/mesa/$patch_name"
-wsi_patch_name=0021-vulkan-wsi-wayland-acquire-fence.patch
+wsi_patch_name=0022-vulkan-wsi-wayland-acquire-fence.patch
 [ ! -e "$src/packages/mesa/$wsi_patch_name" ] || { echo "error: packages/mesa already has $wsi_patch_name" >&2; exit 1; }
 cp "$WSI_PATCH" "$src/packages/mesa/$wsi_patch_name"
-hb_patch_name=0022-vulkan-wsi-wayland-host-buffers.patch
+hb_patch_name=0023-vulkan-wsi-wayland-host-buffers.patch
 [ ! -e "$src/packages/mesa/$hb_patch_name" ] || { echo "error: packages/mesa already has $hb_patch_name" >&2; exit 1; }
 cp "$HOST_BUFFERS_PATCH" "$src/packages/mesa/$hb_patch_name"
-swb_patch_name=0023-egl-wayland-swrast-host-buffers.patch
+swb_patch_name=0024-egl-wayland-swrast-host-buffers.patch
 [ ! -e "$src/packages/mesa/$swb_patch_name" ] || { echo "error: packages/mesa already has $swb_patch_name" >&2; exit 1; }
 cp "$SWRAST_BUFFERS_PATCH" "$src/packages/mesa/$swb_patch_name"
+
+# LLVM linked in, and nothing built that the overlay does not carry (lavapipe, rusticl). Each edit
+# must land, so a changed build.sh stops here rather than building something else.
+build_sh="$src/packages/mesa/build.sh"
+edit() {
+    grep -q -- "$1" "$build_sh" || { echo "error: packages/mesa/build.sh has no '$1'" >&2; exit 1; }
+    sed -i "s|$1|$2|" "$build_sh"
+}
+edit 'TERMUX_PKG_BUILD_DEPENDS="' 'TERMUX_PKG_BUILD_DEPENDS="libllvm-static, '
+edit '-Dshared-llvm=enabled' '-Dshared-llvm=disabled'
+# Termux's llvm-config obeys --link-static only before --libs, and Meson passes it after.
+edit 'export LLVM_CONFIG=' "sed -i 's/^libs=.shared_libs/libs=\$static_libs/' \"\$TERMUX_PREFIX/bin/llvm-config\"; export LLVM_CONFIG="
+edit '-Dgallium-rusticl=true' '-Dgallium-rusticl=false'
+edit '_vk_drivers="swrast,virtio"' '_vk_drivers="virtio"'
+edit 'ln -sf libRusticlOpenCL.so ' 'true ln -sf libRusticlOpenCL.so '
 
 echo "Building mesa $MESA_VERSION for $TL_TERMUX_ARCH in Termux's package-builder image..."
 (
@@ -149,6 +175,20 @@ dpkg-deb -x "$deb" "$TL_BUILD_DIR/deb-x"
 lib=$(find "$TL_BUILD_DIR/deb-x" -path '*/usr/lib/libEGL_mesa.so' -type f | head -1)
 [ -n "$lib" ] || { echo "error: no libEGL_mesa.so in $deb" >&2; exit 1; }
 cp "$lib" "$stage/lib/libEGL_mesa.so.0"
+gallium=$(find "$TL_BUILD_DIR/deb-x" -path '*/usr/lib/libgallium-*.so' -type f | head -1)
+[ -n "$gallium" ] || { echo "error: no libgallium in $deb" >&2; exit 1; }
+grep -qF "[$(basename "$gallium")]" <<<"$(readelf -d "$lib")" || {
+    echo "error: libEGL_mesa.so does not load $(basename "$gallium")" >&2; exit 1; }
+for f in "$lib" "$gallium"; do
+    if grep -qi 'NEEDED.*llvm' <<<"$(readelf -d "$f")"; then
+        echo "error: $(basename "$f") loads LLVM from the prefix" >&2; exit 1
+    fi
+done
+grep -aqF "LLVM $LLVM_VERSION" "$gallium" || {
+    echo "error: $(basename "$gallium") has no LLVM $LLVM_VERSION in it; if Termux moved, change LLVM_VERSION and README.md" >&2
+    exit 1
+}
+cp "$gallium" "$stage/lib/"
 printf '%s\n' "$MESA_VERSION" > "$stage/MESA_VERSION"
 # Turnip, where Termux builds it (its freedreno ICD package is aarch64 and arm only).
 icd_deb=$(find "$src/output" -name "mesa-vulkan-icd-freedreno_*_$TL_TERMUX_ARCH.deb" | head -1)
@@ -197,7 +237,7 @@ cp "$SCRIPT_DIR"/mesa-wayland-egl/tl-gl-check.c "$SCRIPT_DIR"/mesa-wayland-egl/x
 cp "$gl_src/tl-gl-check" "$stage/bin/tl-gl-check"
 chmod 755 "$stage/bin/tl-gl-check"
 chmod 755 "$stage/bin/tl-mesa-wayland"
-chmod 644 "$stage/lib/libEGL_mesa.so.0" "$stage/MESA_VERSION"
+chmod 644 "$stage"/lib/*.so* "$stage/MESA_VERSION"
 
 # Reproducible: sorted names, root ownership, no times, no name in the gzip header.
 (cd "$stage" && tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 2020-01-01' \
