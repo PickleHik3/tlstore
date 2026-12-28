@@ -39,3 +39,4 @@ Notes:
   `tl`: upstream `v0.16.1` plus the Android pixel build), whose README and help are upstream's unchanged.
 - `termux-api-shims.md` is not fetched from upstream: it is written for this store, so it has no
   `<!-- tlstore: pinned from ... -->` line and no relative images to resolve.
+- `launcher-skill.md` is written for this store: what the launcher's two agent skills do and where they go.
