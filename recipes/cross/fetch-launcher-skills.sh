@@ -14,7 +14,7 @@
 # version for both rows (scripts/items.tsv) moved to its first eight characters.
 set -euo pipefail
 
-LAUNCHER_COMMIT=${LAUNCHER_COMMIT:-63afbcf897019cc53c38726e93ec97548b93aabc}
+LAUNCHER_COMMIT=${LAUNCHER_COMMIT:-49b0f1ef89323857da7a02b85d17ef808a9070f5}
 LAUNCHER_REPO=${LAUNCHER_REPO:-https://github.com/PickleHik3/termux-launcher.git}
 
 TL_OUT=${TL_OUT:-"$PWD/out"}
