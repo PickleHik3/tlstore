@@ -13,7 +13,7 @@ tlstore install fish-shell
 installs the whole fish setup in one go: fish, a prompt that follows your wallpaper colors, a nicer
 `ls`, faster directory jumping, and a couple of plugins, and makes fish the shell new sessions start
 in (`tlstore remove fish-shell` puts the default shell back). The prompt follows your wallpaper once
-Oh My Posh is ticked under Settings → Appearance → Look → Tools that follow the terminal colours.
+Oh My Posh is ticked under Settings → Workspace → TUI app themes.
 From there, install everything else with:
 
 ```sh
@@ -24,7 +24,8 @@ which opens a picker over every item you do not have yet.
 
 ## What's in the store
 
-Ten items, and each one brings whatever it needs along with it.
+Each item brings whatever it needs along with it. `tlstore list` shows everything there is for your
+edition; these are most of them.
 
 | item | what you get |
 | --- | --- |
@@ -35,11 +36,12 @@ Ten items, and each one brings whatever it needs along with it.
 | `fastfetch` | System information beside an animated logo. It brings the layout; drop any GIF of yours at `~/Pictures/gif/skel.gif` and it plays there, otherwise you get text. |
 | `fish-shell` | The fish shell with the launcher's setup: a Pure-style prompt with icons in your wallpaper's colours, `eza`, `zoxide`, and the plugins below. |
 | `kitten` | Kitty's companion tool, for showing images and sending files from the terminal. |
+| `launcher-skill` | Teaches your coding agent this launcher, and to read its answers aloud when you ask. Claude Code and opencode bring it with them. Launcher only. |
 | `opencode` | [opencode](https://opencode.ai), an open source coding agent for the terminal. About 200 MB. |
 | `sigye` | A clock for the terminal. |
 | `termux-api-shims` | The `termux-clipboard-get`, `termux-notification`, `termux-toast`, `termux-battery-status` and other Termux:API commands, working without the Termux:API app. See "The termux-api commands" below. |
 
-The Neovim colour scheme is set up from Settings › Look, not from tlstore.
+The Neovim colour scheme is set up from Settings → Workspace → TUI app themes, not from tlstore.
 
 Ask about any one of them first with `tlstore info <name>`.
 
