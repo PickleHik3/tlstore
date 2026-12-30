@@ -246,10 +246,9 @@ Device-verified 2026-08-16 on Pong (A065, Android 16), running inside the launch
   changes, committed there rather than carried here as patches), so the fork's JavaScript ships
   too. The recipe runs what upstream's `scripts/release.sh` runs for the JavaScript, skills and
   assets — `pnpm install --frozen-lockfile` (scripts skipped: pixel's would fetch upstream's
-  Electron), pixel's TypeScript, the two esbuild bundles with their source maps,
+  Electron), pixel's TypeScript, the two esbuild bundles,
   `generate-skill.sh`, `copy-react-grab.sh` — and stages the tree as release.sh does, without
-  electron or agent-browser. Needs Node 22+ and pnpm 10.13.1. At v0.13.4 the result matches
-  upstream's Linux tarball byte for byte, but for the pieces replaced below. `VERSION` stays
+  electron, agent-browser or the bundles' source maps. Needs Node 22+ and pnpm 10.13.1. `VERSION` stays
   upstream's (`v0.16.1`): the browser compares it with upstream's latest release.
 - Runs on Termux's `electron43` (43.x, x11 repository), not upstream's patched Electron 44, which is
   glibc. `electron/pixel` is a two-line script that execs `$PREFIX/lib/electron43/electron`.

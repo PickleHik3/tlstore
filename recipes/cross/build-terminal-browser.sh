@@ -37,19 +37,17 @@
 #
 # The archive's top level is the app root (bin/, cli/, browser/, ...; no leading directory),
 # with sorted names, one fixed mtime (the pinned commit's), numeric owner 0 and gzip -n, so the
-# same inputs give the same bytes. The bundles and their source maps are written where
-# release.sh writes them (dist-release/terminal-browser/ in the source), so the maps' relative
-# paths are upstream's too: at v0.13.4 cli/dist and browser/dist match upstream's tarball byte
-# for byte.
+# same inputs give the same bytes. The bundles are built where release.sh builds them
+# (dist-release/terminal-browser/ in the source); their source maps are left out.
 #
 # Requires: rustup with the <arch>-linux-android target on the stable toolchain, the Android
 # NDK, Node 22 or later, pnpm 10.13.1 (the fork's packageManager), git, curl, GNU tar, gzip.
 set -euo pipefail
 
 TB_UPSTREAM=v0.16.4                 # the upstream release the fork's tl branch is built on
-TB_VERSION=$TB_UPSTREAM+ef218b4     # ... plus the fork's commit
+TB_VERSION=$TB_UPSTREAM+2baec25     # ... plus the fork's commit
 TB_URL="https://github.com/PickleHik3/terminal-browser.git"
-TB_COMMIT="ef218b47b09d3898d98c5b36379ed54e7dd411bd"   # tl: v0.16.4 and pixel v0.3.7 (48ee6cb) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), visibility reports (mode 2033), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard (CLI and daemon stamp the same binary)
+TB_COMMIT="2baec2548a8c9bbf2b7206914ce03c41fa0fc33e"   # tl: v0.16.4 and pixel v0.3.7 (48ee6cb) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), visibility reports (mode 2033), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session (CLI and daemon stamp the same binary)
 TB_PNPM=10.13.1
 AB_VERSION=v0.38.1
 AB_URL="https://github.com/vercel-labs/agent-browser.git"
@@ -218,6 +216,8 @@ mkdir -p "$stage"/{bin,browser,electron,agent-browser/bin,assets/fonts,scripts} 
 # through node: pixel/packages/native/<platform>.
 cp -a "$rel/cli" "$stage/cli"
 cp -a "$rel/browser/dist" "$stage/browser/dist"
+# Nothing on the phone reads the source maps, and they were a fifth of the installed size.
+find "$stage/cli" "$stage/browser/dist" -name '*.map' -delete
 cp -p "$tb_src/scripts/apparmor.sh" "$stage/scripts/apparmor.sh"
 cp -R "$tb_src/skill/build" "$stage/skills"
 cp "$tb_src/assets/fonts/JetBrainsMono-Regular.ttf" "$stage/assets/fonts/"
