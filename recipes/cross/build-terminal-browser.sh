@@ -308,12 +308,13 @@ PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 # is told where the server will be; the other commands talk to a browser that already runs.
 SOUND=start
 case "${1:-}" in
-  ls|action|close|new-tab|clear-browsing-data|shutdown|setup|config|site|claude-bridge|capabilities) SOUND= ;;
+  ls|action|close|clear-browsing-data|shutdown|setup|config|site|capabilities) SOUND= ;;
   help|-h|--help|-v|--version) SOUND= ;;
 esac
 for arg in "$@"; do
   case "$arg" in
     --headless) SOUND="${SOUND:+find}" ;;
+    -h|--help) SOUND= ;;
     --) break ;;
   esac
 done
@@ -327,7 +328,8 @@ done
 # linker's where Android has programs started through it (over adb), so it never sees one running.
 #
 # Ours has a fixed directory: libpulse's default hangs on $XDG_RUNTIME_DIR, which changes below. It
-# exits a minute after the last browser that used it quits.
+# exits after 15 minutes without a browser connected to it. Chromium connects when a page first plays,
+# so a shorter time would leave it silent for somebody who reads first.
 sound_answers() { PULSE_SERVER="$1" pactl info >/dev/null 2>&1; }
 if [ -n "$SOUND" ] && command -v pactl >/dev/null 2>&1; then
   if [ -n "${PULSE_SERVER:-}" ] && ! sound_answers "$PULSE_SERVER"; then
@@ -347,7 +349,7 @@ if [ -n "$SOUND" ] && command -v pactl >/dev/null 2>&1; then
     export PULSE_RUNTIME_PATH="$OUR_PULSE"
     if [ "$SOUND" = start ] && command -v pulseaudio >/dev/null 2>&1; then
       mkdir -p "$PREFIX/var/run"
-      pulseaudio --start --exit-idle-time=60 >/dev/null 2>&1
+      pulseaudio --start --exit-idle-time=900 >/dev/null 2>&1
     fi
   fi
 fi
