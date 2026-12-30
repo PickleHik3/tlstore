@@ -81,6 +81,8 @@ struct Opts {
     /// The snapshot knows of no update, the check for them is held (`hold-check`), and this is
     /// what it will say.
     checking: Option<&'static str>,
+    /// An item, and the figures of the Termux packages it brings (`Packages-size`).
+    weighs: Option<(&'static str, &'static str)>,
 }
 
 impl Default for Opts {
@@ -100,6 +102,7 @@ impl Default for Opts {
             hold: false,
             fail: None,
             checking: None,
+            weighs: None,
         }
     }
 }
@@ -128,6 +131,11 @@ impl H {
         }
         if let Some(n) = o.fail {
             std::fs::write(dir.join(format!("fail-{n}")), "").unwrap();
+        }
+        if let Some((n, size)) = o.weighs {
+            let info = dir.join(format!("info/{n}.tsv"));
+            let text = std::fs::read_to_string(&info).unwrap();
+            std::fs::write(&info, format!("{text}Packages-size\t{size}\n")).unwrap();
         }
         if let Some(found) = o.checking {
             std::fs::write(dir.join("updates.tsv"), "").unwrap();
@@ -925,6 +933,19 @@ fn large_termux_packages_are_said_first_and_install_takes_a_second_i() {
     h.key(Key::Char('i'));
     assert_eq!(h.r().top(), "front", "{}", h.text);
     assert!(h.has("press i again"), "{}", h.text);
+    h.key(Key::Char('i'));
+    assert_eq!(h.r().top(), "installing", "{}", h.text);
+    h.settle();
+
+    // Two of them selected together: what both take.
+    let mut h = H::new(53, 26, Opts { weighs: Some(("dawn", "69,278")), ..Opts::default() });
+    for name in ["dawn", "opencode"] {
+        go_to(&mut h, name);
+        h.key(Key::Char(' '));
+    }
+    h.key(Key::Char('i'));
+    assert_eq!(h.r().top(), "front", "{}", h.text);
+    assert!(h.has("222 MB download, 1140 MB on disk"), "{}", h.text);
     h.key(Key::Char('i'));
     assert_eq!(h.r().top(), "installing", "{}", h.text);
     h.settle();

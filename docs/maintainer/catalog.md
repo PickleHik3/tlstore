@@ -406,13 +406,14 @@ to go ahead. Both happen only above 50 MB of either; below that nothing changes.
 
 1. **Compute the figures** for the packages the item pulls in, its own and its parts':
    ```sh
-   python3 -I scripts/pkg-weight.py x11-repo electron43
-   # 142 packages beyond a stock Termux: 193.8 MB to download, 1039.6 MB on disk
-   # largest on disk: electron43 426 MB, libllvm 174 MB, ffmpeg 39 MB, ...
-   # pkg-size=194,1040
+   python3 -I scripts/pkg-weight.py --no-recommends x11-repo electron43
+   # 149 packages beyond a stock Termux: 209.7 MB to download, 1112.9 MB on disk
+   # largest on disk: electron43 428 MB, libllvm 174 MB, perl 71 MB, ffmpeg 40 MB, ...
+   # pkg-size=210,1113
    ```
    It reads Termux's main and x11 package indexes for aarch64 (`--arch x86_64` for the other
-   build), follows every dependency, and leaves out what a fresh Termux has. `--index FILE` reads
+   build), follows every dependency and recommended package, and leaves out what a fresh Termux
+   has. `--no-recommends` is for packages whose row has `recommends=0` (4 below). `--index FILE` reads
    saved `Packages` files instead of the mirror; `--have a,b` counts more packages as already
    there. Never write the figures by hand, and recompute them when the packages move on.
 2. **Put them on the visible item**: `pkg-size=<download MB>,<disk MB>` exactly as printed, and
@@ -424,11 +425,15 @@ to go ahead. Both happen only above 50 MB of either; below that nothing changes.
    the rest; without the flag, the plan's one call would fail on the package apt has not seen yet.
    `x11-repo` is the one in use (`root-repo` would be the next). Keep both parts `com.termux`
    unless the other edition's own repository has the packages.
+4. **A package that runs without what it only recommends** gets `recommends=0` on its `pkg` row:
+   apt then installs it without those (`docs/SPEC.md`, Revision 22). `electron43` has it, which
+   saves clang, LLVM's tools and Tk: 61 MB to download and 374 MB on disk. Run the item on a
+   Termux without them before setting it.
 
 ### terminal-browser
 
 terminal-browser is the archive item that pulls in large packages: its row requires
-`electron43`, which requires `x11-repo`, and carries `pkg-size=194,1040` from `pkg-weight.py`. It
+`electron43`, which requires `x11-repo`, and carries `pkg-size=210,1113` from `pkg-weight.py`. It
 first shipped with tlstore 0.17; an engine older than 0.16 cannot install it (0.15 would try
 `x11-repo electron43` in one call and fail cleanly, and 0.13 refuses an archive).
 

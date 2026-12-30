@@ -17,7 +17,9 @@
 #   agent-browser         vercel-labs/agent-browser, rebuilt for <arch>-linux-android with
 #                         0002-terminal-browser-agent-browser-android.patch: Rust calls
 #                         Android "android", not "linux", so it takes upstream's other-OS
-#                         fallbacks, and one of them (a Playwright cache path) is missing
+#                         fallbacks, and one of them (a Playwright cache path) is missing.
+#                         The patch also makes it forget a question that was answered
+#                         while it was on another tab
 #   bin/terminal-browser  upstream's launcher, plus: `upgrade` is refused (tlstore updates this
 #                         copy) and telemetry is off unless the user opts back in
 #
@@ -45,9 +47,9 @@
 set -euo pipefail
 
 TB_UPSTREAM=v0.19.0                 # the upstream release the fork's tl branch is built on
-TB_VERSION=$TB_UPSTREAM+408ee5b     # ... plus the fork's commit
+TB_VERSION=$TB_UPSTREAM+04e8de6     # ... plus the fork's commit
 TB_URL="https://github.com/PickleHik3/terminal-browser.git"
-TB_COMMIT="408ee5b5b8c5009dce89ad7ca17ad04f171dff27"   # tl: upstream dd6204bb (v0.19.0 and what followed it up to --headless and attach; the next commits need a newer Electron than Termux has) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session, patches in one reused file, recordings in Termux's own temporary folder, a failed browser start repeated (CLI and daemon stamp the same binary), no sound from a page without a pane, action finds its tab by target and stays on it, a tab whose page closes itself gives way to the one that opened it
+TB_COMMIT="04e8de60f6c0664947fe3969488d8113cf3f7912"   # tl: upstream dd6204bb (v0.19.0 and what followed it up to --headless and attach; the next commits need a newer Electron than Termux has) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session, patches in one reused file, recordings in Termux's own temporary folder, a failed browser start repeated (CLI and daemon stamp the same binary), no sound from a page without a pane, action finds its tab by target and stays on it, a tab whose page closes itself gives way to the one that opened it, an open question answered by the browser when the agent cannot, and named when it stops another page
 TB_PNPM=10.13.1
 AB_VERSION=v0.38.1
 AB_URL="https://github.com/vercel-labs/agent-browser.git"

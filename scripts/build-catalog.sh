@@ -258,6 +258,16 @@ while IFS=$'\t' read -r name kind version prefixes source target requires option
             fi
             ;;
     esac
+    # Revision 22: recommends=0 leaves out what a pkg item's packages only recommend.
+    case ";$options;" in
+        *";recommends="*)
+            if [ "$kind" != pkg ] || [ "$(optval "$options" recommends)" != 0 ]; then
+                echo "$name: recommends=0 is only for a pkg item, and 0 is its only value" >&2
+                failed=1
+                continue
+            fi
+            ;;
+    esac
     # priv=shizuku means "a binary the launcher runs as the Shizuku shell user";
     # the engine only honours it on a binary, so anything else is a mistake here.
     case ";$options;" in

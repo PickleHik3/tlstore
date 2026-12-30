@@ -51,7 +51,7 @@ Columns:
 | `digest` | sha256 hex of the downloaded file; `-` for pkg, bundle, npm-musl (npm's registry sha512 is the check) |
 | `target` | install path with `~`; `-` = default (`~/.local/bin/<name>` for binary, `~/.local/lib/tlstore/priv/<name>` for a binary with `priv=shizuku`, `~/.local/lib/<name>` for npm-musl and archive, none for others) |
 | `requires` | comma list of catalog names installed first; bundle members live here |
-| `options` | `;`-separated `key=value`: `env=K=V` (wrapper exports, repeatable with `,`), `tz=1` (wrapper exports TZ from `persist.sys.timezone`), `mode=755`, `post=<catalog script name>`, `priv=shizuku` (binary only; Revision 5 below), `x86_64:source=`, `x86_64:digest=`, `x86_64:target=` (the x86_64 build, standing in for `source`, `digest` and `target` on an x86_64 device; Revision 12 below), `pkg-size=`, `pkg-what=`, `repo=1` (large Termux packages, and a package that adds a package source; Revision 15 below) |
+| `options` | `;`-separated `key=value`: `env=K=V` (wrapper exports, repeatable with `,`), `tz=1` (wrapper exports TZ from `persist.sys.timezone`), `mode=755`, `post=<catalog script name>`, `priv=shizuku` (binary only; Revision 5 below), `x86_64:source=`, `x86_64:digest=`, `x86_64:target=` (the x86_64 build, standing in for `source`, `digest` and `target` on an x86_64 device; Revision 12 below), `pkg-size=`, `pkg-what=`, `repo=1` (large Termux packages, and a package that adds a package source; Revision 15 below), `recommends=0` (`pkg` only; Revision 22 below) |
 | `summary` | one plain sentence, product copy |
 
 Rules: one row per (name, prefix set) — per-edition builds are separate rows with their own
@@ -931,8 +931,8 @@ and `tlstore update` offers.
 
 terminal-browser (an archive, Revision 14) runs on Termux's `electron43` package, which lives in
 Termux's x11 repository. On a stock Termux that repository is off, so `pkg install electron43`
-fails, and once it is on, Electron and what it needs come to about 194 MB to download and 1040 MB
-on disk. Both have to be handled before that item can ship honestly: the store says what it pulls
+fails, and once it is on, Electron and what it needs came to about 194 MB to download and 1040 MB
+on disk then. Both have to be handled before that item can ship honestly: the store says what it pulls
 in, and turns the repository on itself.
 
 ### The catalog
@@ -951,7 +951,7 @@ item's own size, so the figures ride in options beside the other things the engi
 
 terminal-browser's parts are two hidden `pkg` rows, both `com.termux` only (Termux's repositories
 build for that prefix): `x11-repo` (`repo=1`) and `electron43`, which requires `x11-repo`. The
-terminal-browser row requires `electron43` and carries `pkg-size=194,1040` and `pkg-what=`; it is
+terminal-browser row requires `electron43` and carries `pkg-size=` and `pkg-what=`; it is
 added once `build.yml` has published its asset (`docs/maintainer/catalog.md` has it ready).
 
 ### The threshold
@@ -1415,3 +1415,33 @@ not install, nothing is removed. `rollback` refuses such an item. A tlstore befo
 row installed the package and left its own copy in front of it, unrecorded; `pkg_unhide` finds that
 by the npm source still in the row and gives the row back to the old copy, so the move is offered. On apt, `upgrade` installs the
 packages that are not here yet in a call of their own, since `--only-upgrade` passes them by.
+
+## Revision 22 — a large package without what it only recommends (tlstore 0.32)
+
+apt installs what a package recommends along with what it needs. For `electron43` that is 17 more
+packages (clang, lld, LLVM's tools, Tk), 61 MB to download and 374 MB on disk, which
+terminal-browser does not use. The figures of Revision 15 left them out while the install put them
+in.
+
+`recommends=0` on a `pkg` row installs its packages without them. Nothing else changes, for any
+other row: on apt, `plan_packages` puts the row's packages that are not here yet in a call of their
+own, last, `pkg install -y --no-install-recommends <packages>`. A package that is here goes with the
+rest, since an upgrade does not bring in recommended packages that were left out before. pacman
+only names optional packages and never installs them, so its one call stays as it was.
+`plan_weigh` asks apt about each call the same way and adds the figures up.
+
+`fastfetch-libs` has it as well: ImageMagick leads to python and pip, which recommends clang, 93 MB
+to download and 557 MB on disk that no logo needs. `herdr-gui-libs` does not: what its Vulkan loader
+recommends is the software driver, which a phone without one of its own needs.
+
+fastfetch and herdr-gui carry `pkg-size=` now; they were over the threshold and said nothing before
+the install. herdr-nightglass requires herdr-gui and has no figures of its own. The store's notice
+before an install adds up the selected items and the ones they require, each once and only those not
+installed; it used to show the first item's figures. A plan that goes by the catalog's figures
+leaves out an item whose packages are all here: on pacman, each `upgrade` of such an item used to
+announce all of them again and ask.
+
+`scripts/pkg-weight.py` counts recommended packages now, as apt does, and leaves them out with
+`--no-recommends`. `build-catalog.sh` refuses `recommends=` with any other value or on any other
+kind. An older engine does not know the option and installs the recommended packages as before.
+Nobody loses any: a phone that has them keeps them.

@@ -88,8 +88,8 @@ the browser, ctrl+shift+m toggles it. The setting is `site.mode` in the settings
 
 - It runs on Termux's `electron43` package, from Termux's x11 repository. The store turns that
   repository on for you (it installs Termux's `x11-repo` package) and installs Electron and the
-  libraries it needs alongside the browser: on a fresh Termux that is about 194 MB to download
-  and 1040 MB on disk, less if you already have some of them. The browser itself is about 13 MB.
+  libraries it needs alongside the browser: on a fresh Termux that is about 210 MB to download
+  and 1113 MB on disk, less if you already have some of them. The browser itself is about 13 MB.
 - This build runs on Electron 43, not the Electron 44 upstream ships with its desktop builds.
 - Pasting an image from the clipboard into a page does not work on Android; pasting text does.
 - Telemetry is off in this build. Upstream sends anonymous usage events and crash reports; to send
