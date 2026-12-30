@@ -931,8 +931,8 @@ and `tlstore update` offers.
 
 terminal-browser (an archive, Revision 14) runs on Termux's `electron43` package, which lives in
 Termux's x11 repository. On a stock Termux that repository is off, so `pkg install electron43`
-fails, and once it is on, Electron and what it needs come to about 194 MB to download and 1040 MB
-on disk. Both have to be handled before that item can ship honestly: the store says what it pulls
+fails, and once it is on, Electron and what it needs came to about 194 MB to download and 1040 MB
+on disk then. Both have to be handled before that item can ship honestly: the store says what it pulls
 in, and turns the repository on itself.
 
 ### The catalog
@@ -951,7 +951,7 @@ item's own size, so the figures ride in options beside the other things the engi
 
 terminal-browser's parts are two hidden `pkg` rows, both `com.termux` only (Termux's repositories
 build for that prefix): `x11-repo` (`repo=1`) and `electron43`, which requires `x11-repo`. The
-terminal-browser row requires `electron43` and carries `pkg-size=194,1040` and `pkg-what=`; it is
+terminal-browser row requires `electron43` and carries `pkg-size=` and `pkg-what=`; it is
 added once `build.yml` has published its asset (`docs/maintainer/catalog.md` has it ready).
 
 ### The threshold
@@ -1429,6 +1429,14 @@ own, last, `pkg install -y --no-install-recommends <packages>`. A package that i
 rest, since an upgrade does not bring in recommended packages that were left out before. pacman
 only names optional packages and never installs them, so its one call stays as it was.
 `plan_weigh` asks apt about each call the same way and adds the figures up.
+
+`fastfetch-libs` has it as well: ImageMagick leads to python and pip, which recommends clang, 93 MB
+to download and 557 MB on disk that no logo needs. `herdr-gui-libs` does not: what its Vulkan loader
+recommends is the software driver, which a phone without one of its own needs.
+
+fastfetch, herdr-gui and herdr-nightglass carry `pkg-size=` now; they were over the threshold and
+said nothing before the install. herdr-nightglass requires herdr-gui and its figures hold it, so a
+plan that goes by the catalog's figures leaves out a row that another weighed row requires.
 
 `scripts/pkg-weight.py` counts recommended packages now, as apt does, and leaves them out with
 `--no-recommends`. `build-catalog.sh` refuses `recommends=` with any other value or on any other

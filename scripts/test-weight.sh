@@ -160,6 +160,8 @@ write_catalog() {
         printf '# tlstore catalog\tserial=%s\n' "$2"
         printf 'big\tarchive\t%s\t*\tfile://%s/big.tgz\t%s\t-\t%s\texe=bin/app;pkg-size=153,862;pkg-what=%s\tA browser that needs Electron.\t%s\n' \
             "$3" "$FX" "$(sha "$FX/big.tgz")" "$deps" "$BIG_WHAT" "$R5_NONE"
+        printf 'bigskin\tfile\t1\t*\tfile://%s/note.conf\t%s\t~/.config/bigskin.conf\tbig\tpkg-size=153,862;pkg-what=%s\tAn item with big in it.\t%s\n' \
+            "$FX" "$(sha "$FX/note.conf")" "$BIG_WHAT" "$R5_NONE"
         printf 'x11-repo\tpkg\t-\t*\tx11-repo\t-\t-\t-\thidden=1;repo=1\tTurns on the x11 package source.\t%s\n' "$R5_NONE"
         printf 'electron42\tpkg\t-\t*\telectron42\t-\t-\tx11-repo\thidden=1;recommends=0\tTermux'"'"'s Electron.\t%s\n' "$R5_NONE"
         printf 'newheavy\tpkg\t-\t*\tnewheavy\t-\t-\t-\thidden=1\tA part a later list adds.\t%s\n' "$R5_NONE"
@@ -336,6 +338,10 @@ EOF
     STDIN_TEXT=$'n\n' tl install plainheavy
     expect_no_out "no packages in the plan: nothing to weigh" "Also installs"
 
+    fresh
+    tl install bigskin --dry-run
+    expect_out "an item and the part it weighs with it are counted once" "$BIG_LINE"
+
     # Under --progress the line is narration (stderr); stdout stays the machine stream.
     fresh
     tl_stdout install big --progress
@@ -374,6 +380,9 @@ EOF
     if grep -q '^pkg install -y --no-install-recommends electron42$' "$ROOT/pkg.log"; then pass; else fail "and electron42 in a call of its own" "$(cat "$ROOT/pkg.log")"; fi
     if grep -q '^apt-get install --print-uris --assume-no -q --no-install-recommends electron42 ' "$ROOT/pkg.log"; then pass; else fail "apt weighs it the same way" "$(cat "$ROOT/pkg.log")"; fi
     expect_out "and the two calls' figures are added up" "take 150 MB to download and 828 MB more on disk"
+    rm -f "$ROOT/have/electron42"; : > "$ROOT/pkg.log"
+    tl upgrade -y
+    if grep -q '^pkg install -y --no-install-recommends electron42$' "$ROOT/pkg.log"; then pass; else fail "an upgrade that finds it missing leaves them out too" "$(cat "$ROOT/pkg.log")"; fi
     : > "$ROOT/pkg.log"
     tl upgrade -y
     if grep -q '^pkg install -y smallpkg x11-repo electron42$' "$ROOT/pkg.log" && ! grep -q 'no-install-recommends' "$ROOT/pkg.log"; then pass; else fail "once it is here, an upgrade takes it along with the rest" "$(cat "$ROOT/pkg.log")"; fi

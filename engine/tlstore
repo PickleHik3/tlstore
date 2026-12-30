@@ -5636,7 +5636,7 @@ plan_weigh_apt() {
 # they are all here). When apt cannot say (not here, or one of the packages comes from a source
 # a repo=1 row adds first, which apt does not read yet) it is `catalog`: the sum of the
 # pkg-size= figures of the plan's install rows, a stock Termux's figures, with pw_what naming the
-# packages of the first. `none` when there are no packages, or neither knows. With `catalog`
+# packages of the first; a row another weighed row requires is in that one's figures already. `none` when there are no packages, or neither knows. With `catalog`
 # (a dry run) the package manager is not asked for sizes and the catalog's figures are used.
 plan_weigh() {
     pw_dl=0
@@ -5654,12 +5654,24 @@ plan_weigh() {
         return 0
     fi
     pw_ifs="$IFS"
+    pw_parts=""
     IFS="$NL"
     for pw_line in $PLAN; do
         IFS="$pw_ifs"
         plan_split "$pw_line"
         [ "$ps_action" = install ] || continue
         item_weight "$(field "$(row "$ps_name")" 9)" || continue
+        pb_row "$ps_name"
+        pw_parts="$pw_parts $prw_need"
+    done
+    IFS="$NL"
+    for pw_line in $PLAN; do
+        IFS="$pw_ifs"
+        plan_split "$pw_line"
+        [ "$ps_action" = install ] || continue
+        item_weight "$(field "$(row "$ps_name")" 9)" || continue
+        # An item's figures hold its parts' packages, such as herdr-gui's in herdr-nightglass's.
+        ! in_list "$pw_parts" "$ps_name" || continue
         # Every update plans a package the package manager is to check; one that
         # is here already takes nothing like its whole size.
         [ "$ps_kind" != pkg ] || ! pkg_item_present "$ps_name" || continue
