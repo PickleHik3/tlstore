@@ -932,20 +932,20 @@ fn large_termux_packages_are_said_first_and_install_takes_a_second_i() {
     go_to(&mut h, "opencode");
     h.key(Key::Char('i'));
     assert_eq!(h.r().top(), "front", "{}", h.text);
-    assert!(h.has("press i again"), "{}", h.text);
+    assert!(h.has("i again: "), "{}", h.text);
     h.key(Key::Char('i'));
     assert_eq!(h.r().top(), "installing", "{}", h.text);
     h.settle();
 
-    // Two of them selected together: what both take.
-    let mut h = H::new(53, 26, Opts { weighs: Some(("dawn", "69,278")), ..Opts::default() });
+    // Two of them selected together: what both take, on one row of a narrow phone.
+    let mut h = H::new(45, 26, Opts { weighs: Some(("dawn", "69,278")), ..Opts::default() });
     for name in ["dawn", "opencode"] {
         go_to(&mut h, name);
         h.key(Key::Char(' '));
     }
     h.key(Key::Char('i'));
     assert_eq!(h.r().top(), "front", "{}", h.text);
-    assert!(h.has("222 MB download, 1140 MB on disk"), "{}", h.text);
+    assert!(h.has("i again: 222 MB download, 1140 MB on disk"), "{}", h.text);
     h.key(Key::Char('i'));
     assert_eq!(h.r().top(), "installing", "{}", h.text);
     h.settle();

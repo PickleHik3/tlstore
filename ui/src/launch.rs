@@ -69,6 +69,12 @@ mod tests {
         let p = dir.join("launcherctl");
         std::fs::write(&p, format!("#!/bin/sh\necho \"$@\" >> '{}/calls'\n{body}\n", dir.display())).unwrap();
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // A process another test starts meanwhile can hold the file open for writing, and until
+        // it lets go the script is "text file busy".
+        while Command::new(&p).output().is_err_and(|e| e.kind() == std::io::ErrorKind::ExecutableFileBusy) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let _ = std::fs::remove_file(dir.join("calls"));
         p
     }
 
