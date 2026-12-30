@@ -45,9 +45,9 @@
 set -euo pipefail
 
 TB_UPSTREAM=v0.19.0                 # the upstream release the fork's tl branch is built on
-TB_VERSION=$TB_UPSTREAM+859ea9a     # ... plus the fork's commit
+TB_VERSION=$TB_UPSTREAM+544bc72     # ... plus the fork's commit
 TB_URL="https://github.com/PickleHik3/terminal-browser.git"
-TB_COMMIT="859ea9a75c8754a30f8403d4a60204b818b47c96"   # tl: upstream dd6204bb (v0.19.0 and what followed it up to --headless and attach; the next commits need a newer Electron than Termux has) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session, patches in one reused file, recordings in Termux's own temporary folder, a failed browser start repeated (CLI and daemon stamp the same binary), no sound from a page without a pane, action finds its tab by target
+TB_COMMIT="544bc72158c73525aba038050a54acfa3fe82ab6"   # tl: upstream dd6204bb (v0.19.0 and what followed it up to --headless and attach; the next commits need a newer Electron than Termux has) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session, patches in one reused file, recordings in Termux's own temporary folder, a failed browser start repeated (CLI and daemon stamp the same binary), no sound from a page without a pane, action finds its tab by target and stays on it
 TB_PNPM=10.13.1
 AB_VERSION=v0.38.1
 AB_URL="https://github.com/vercel-labs/agent-browser.git"
