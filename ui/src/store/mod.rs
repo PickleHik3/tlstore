@@ -853,7 +853,7 @@ impl Store {
             return true;
         }
         self.confirm = Some(names.to_vec());
-        self.notice = Some(format!("{dl} MB download, {disk} MB on disk · press i again"));
+        self.notice = Some(format!("Press i again: {dl} MB download, {disk} MB on disk"));
         false
     }
 

@@ -1011,8 +1011,8 @@ Over the threshold the line is said, then:
 
 tlstore-ui runs `install --progress`, which asks nothing, so the store asks itself: `i` on an item
 that is not installed and has `Packages-size` (from its page or from Front, alone or in a
-selection) puts `<download> MB download, <disk> MB on disk · press i again` on the notice row and
-starts nothing. The same `i` again installs; any other key or tap lets it go. The figures there are
+selection) puts `Press i again: <download> MB download, <disk> MB on disk` on the notice row
+(the instruction first, since a narrow phone cuts the end off) and starts nothing. The same `i` again installs; any other key or tap lets it go. The figures there are
 the catalog's: asking apt first would put a package-manager call in front of every install from
 the store. A confirm screen built on the plan is still for later (Revision 13).
 
