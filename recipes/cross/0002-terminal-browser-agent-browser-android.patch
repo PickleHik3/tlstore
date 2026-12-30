@@ -13,3 +13,25 @@ diff --git a/cli/src/native/cdp/chrome.rs b/cli/src/native/cdp/chrome.rs
  fn expand_tilde(path: &str) -> String {
      if let Some(rest) = path.strip_prefix('~') {
          if let Some(home) = dirs::home_dir() {
+diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
+--- a/cli/src/native/actions.rs
++++ b/cli/src/native/actions.rs
+@@ -1764,6 +1764,18 @@ impl DaemonState {
+                         _ => {}
+                     }
+ 
++                    // A dialog can close, answered by someone else, after its tab stopped being
++                    // the active one.
++                    if event.method == "Page.javascriptDialogClosed"
++                        && self
++                            .pending_dialog
++                            .as_ref()
++                            .is_some_and(|dialog| dialog.session_id == event.session_id)
++                    {
++                        self.pending_dialog = None;
++                        continue;
++                    }
++
+                     let session_matches = if let Some(ref browser) = self.browser {
+                         event.session_id.as_deref() == browser.active_session_id().ok()
+                     } else {
