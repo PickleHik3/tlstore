@@ -1434,10 +1434,11 @@ only names optional packages and never installs them, so its one call stays as i
 to download and 557 MB on disk that no logo needs. `herdr-gui-libs` does not: what its Vulkan loader
 recommends is the software driver, which a phone without one of its own needs.
 
-fastfetch, herdr-gui and herdr-nightglass carry `pkg-size=` now; they were over the threshold and
-said nothing before the install. herdr-nightglass requires herdr-gui and its figures hold it, so a
-plan that goes by the catalog's figures leaves out a row that another weighed row requires. It says
-nothing when every package of the plan is here: on pacman, each `upgrade` of such an item used to
+fastfetch and herdr-gui carry `pkg-size=` now; they were over the threshold and said nothing before
+the install. herdr-nightglass requires herdr-gui and has no figures of its own. The store's notice
+before an install adds up the selected items and the ones they require, each once and only those not
+installed; it used to show the first item's figures. A plan that goes by the catalog's figures
+leaves out an item whose packages are all here: on pacman, each `upgrade` of such an item used to
 announce all of them again and ask.
 
 `scripts/pkg-weight.py` counts recommended packages now, as apt does, and leaves them out with

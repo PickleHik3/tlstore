@@ -5630,15 +5630,30 @@ plan_weigh_apt() {
     wa_disk=$((wa_disk + pwa_disk))
 }
 
+# brings_packages <name> <kind> — true when a package that an item's pkg-size= figures stand for
+# is not here yet: its own when it is a package, else one that it requires.
+brings_packages() {
+    if [ "$2" = pkg ]; then
+        ! pkg_item_present "$1"
+        return
+    fi
+    pb_row "$1"
+    for bp_n in $prw_need; do
+        pb_row "$bp_n"
+        [ "$prw_kind" != pkg ] || pkg_item_present "$bp_n" || return 0
+    done
+    return 1
+}
+
 # plan_weigh — what the plan's Termux packages take, before anything is installed (Revision 15):
 # pw_dl and pw_disk in MB, and pw_how, which says where the figures came from. `apt` is what apt
 # says this phone still needs for the same packages plan_packages will ask for (0 and 0 when
 # they are all here). When apt cannot say (not here, or one of the packages comes from a source
 # a repo=1 row adds first, which apt does not read yet) it is `catalog`: the sum of the
 # pkg-size= figures of the plan's install rows, a stock Termux's figures, with pw_what naming the
-# packages of the first; a row another weighed row requires is in that one's figures already.
-# `none` when there are no packages, they are all here, or neither knows. With `catalog` (a dry
-# run) the package manager is not asked for sizes and the catalog's figures are used.
+# packages of the first. `none` when there are no packages, they are all here, or neither knows.
+# With `catalog` (a dry run) the package manager is not asked for sizes and the catalog's figures
+# are used.
 plan_weigh() {
     pw_dl=0
     pw_disk=0
@@ -5655,31 +5670,15 @@ plan_weigh() {
         return 0
     fi
     pw_ifs="$IFS"
-    pw_parts=""
-    pw_new=0
-    IFS="$NL"
-    for pw_line in $PLAN; do
-        IFS="$pw_ifs"
-        plan_split "$pw_line"
-        [ "$ps_action" = install ] || continue
-        [ "$ps_kind" != pkg ] || pkg_item_present "$ps_name" || pw_new=1
-        item_weight "$(field "$(row "$ps_name")" 9)" || continue
-        pb_row "$ps_name"
-        pw_parts="$pw_parts $prw_need"
-    done
-    # An upgrade of an item whose packages are all here brings none.
-    [ "$pw_new" = 1 ] || return 0
     IFS="$NL"
     for pw_line in $PLAN; do
         IFS="$pw_ifs"
         plan_split "$pw_line"
         [ "$ps_action" = install ] || continue
         item_weight "$(field "$(row "$ps_name")" 9)" || continue
-        # An item's figures hold its parts' packages, such as herdr-gui's in herdr-nightglass's.
-        ! in_list "$pw_parts" "$ps_name" || continue
-        # Every update plans a package the package manager is to check; one that
-        # is here already takes nothing like its whole size.
-        [ "$ps_kind" != pkg ] || ! pkg_item_present "$ps_name" || continue
+        # An update plans an item again, and every package for the package manager to check;
+        # what is here already takes nothing like its whole size.
+        brings_packages "$ps_name" "$ps_kind" || continue
         pw_dl=$((pw_dl + iw_dl))
         pw_disk=$((pw_disk + iw_disk))
         [ "$pw_how" = catalog ] || pw_what="$iw_what"

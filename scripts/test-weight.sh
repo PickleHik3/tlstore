@@ -160,8 +160,8 @@ write_catalog() {
         printf '# tlstore catalog\tserial=%s\n' "$2"
         printf 'big\tarchive\t%s\t*\tfile://%s/big.tgz\t%s\t-\t%s\texe=bin/app;pkg-size=153,862;pkg-what=%s\tA browser that needs Electron.\t%s\n' \
             "$3" "$FX" "$(sha "$FX/big.tgz")" "$deps" "$BIG_WHAT" "$R5_NONE"
-        printf 'bigskin\tfile\t1\t*\tfile://%s/note.conf\t%s\t~/.config/bigskin.conf\tbig\tpkg-size=153,862;pkg-what=%s\tAn item with big in it.\t%s\n' \
-            "$FX" "$(sha "$FX/note.conf")" "$BIG_WHAT" "$R5_NONE"
+        printf 'bigskin\tfile\t1\t*\tfile://%s/note.conf\t%s\t~/.config/bigskin.conf\tbig\t-\tAn item that needs big.\t%s\n' \
+            "$FX" "$(sha "$FX/note.conf")" "$R5_NONE"
         printf 'x11-repo\tpkg\t-\t*\tx11-repo\t-\t-\t-\thidden=1;repo=1\tTurns on the x11 package source.\t%s\n' "$R5_NONE"
         printf 'electron42\tpkg\t-\t*\telectron42\t-\t-\tx11-repo\thidden=1;recommends=0\tTermux'"'"'s Electron.\t%s\n' "$R5_NONE"
         printf 'newheavy\tpkg\t-\t*\tnewheavy\t-\t-\t-\thidden=1\tA part a later list adds.\t%s\n' "$R5_NONE"
@@ -340,7 +340,7 @@ EOF
 
     fresh
     tl install bigskin --dry-run
-    expect_out "an item and the part it weighs with it are counted once" "$BIG_LINE"
+    expect_out "an item says what the one it needs brings" "$BIG_LINE"
 
     # Under --progress the line is narration (stderr); stdout stays the machine stream.
     fresh
@@ -469,6 +469,11 @@ EOF
     rm -f "$ROOT/have/electron42"
     PATH_KNOB="$PACPATH" STDIN_TEXT=$'n\n' tl upgrade --offline
     expect_out "with one of them gone it does" "$BIG_LINE"
+    : > "$ROOT/have/electron42"
+    PATH_KNOB="$PACPATH" tl install heavypkg -y
+    rm -f "$ROOT/have/heavypkg"
+    PATH_KNOB="$PACPATH" STDIN_TEXT=$'n\n' tl upgrade --offline
+    expect_out "a package that another item lacks" "Also installs Heavy and its libraries: about 98 MB to download, 408 MB on disk"
 
     # --- upgrade on apt: --only-upgrade passes by what is not here yet, so an item that became
     # a package is installed, and the one already here only upgraded ---

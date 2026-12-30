@@ -3,7 +3,7 @@
 //! --offline` shapes, one line type each, plus the assets already cached), `update --check
 //! --tsv`, and the progress stream.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 
 /// One visible item, from `tlstore list --tsv`.
@@ -342,6 +342,17 @@ impl Catalog {
         self.items.iter().find(|i| i.name == name)
     }
 
+    /// What the Termux packages of `names` take together, as (download MB, disk MB): each of them
+    /// that is not installed, and each item it needs that is not, once. None when none has figures.
+    pub fn packages_size(&self, names: &[String]) -> Option<(u32, u32)> {
+        let needs = names.iter().filter_map(|n| self.info(n).get("Needs")).flat_map(|n| n.split(','));
+        let all: BTreeSet<&str> = names.iter().map(String::as_str).chain(needs).collect();
+        all.into_iter()
+            .filter(|n| !self.item(n).is_some_and(|i| i.installed.is_some()))
+            .filter_map(|n| self.info(n).packages_size())
+            .reduce(|a, b| (a.0 + b.0, a.1 + b.1))
+    }
+
     pub fn update_for(&self, name: &str) -> Option<&Update> {
         self.updates.iter().find(|u| u.name == name)
     }
@@ -488,6 +499,33 @@ mod tests {
         let none = Info::parse("Kind\tbinary\n");
         assert!(none.packages().is_none() && none.packages_size().is_none());
         assert!(Info::parse("Packages-size\t153\n").packages_size().is_none());
+    }
+
+    #[test]
+    fn packages_of_several_items_are_added_up_once() {
+        let catalog = |gui: &str| {
+            let mut c = Catalog::loading();
+            c.apply(Snapshot::parse(&format!(
+                "item\tgui\t{gui}\tarchive\tan app\t-\t0\n\
+                 field\tgui\tNeeds\tgui-libs\n\
+                 field\tgui\tPackages-size\t42,247\n\
+                 item\tskin\tavailable\t1\t\tarchive\ta look for it\t-\t0\n\
+                 field\tskin\tNeeds\tgui\n\
+                 item\tweb\tavailable\t1\t\tarchive\ta browser\t-\t0\n\
+                 field\tweb\tNeeds\t-\n\
+                 field\tweb\tPackages-size\t210,1113\n\
+                 item\tclock\tavailable\t1\t\tbinary\ta clock\t-\t0\n"
+            )));
+            move |names: &[&str]| c.packages_size(&names.iter().map(|n| n.to_string()).collect::<Vec<_>>())
+        };
+        let size = catalog("available\t1\t");
+        assert_eq!(size(&["gui", "web"]), Some((252, 1360)));
+        assert_eq!(size(&["skin"]), Some((42, 247)), "what it needs comes with it");
+        assert_eq!(size(&["gui", "skin"]), Some((42, 247)), "once");
+        assert_eq!(size(&["clock"]), None);
+        let size = catalog("installed\t1\t1");
+        assert_eq!(size(&["skin"]), None, "what it needs is here");
+        assert_eq!(size(&["gui", "web"]), Some((210, 1113)));
     }
 
     #[test]

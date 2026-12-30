@@ -838,17 +838,13 @@ impl Store {
         self.job.as_ref().is_some_and(Job::running)
     }
 
-    /// True when installing `names` may start now. When one of them that is not installed
-    /// pulls in large Termux packages (its info has `Packages`, Revision 15), the first `i`
+    /// True when installing `names` may start now. When they pull in large Termux packages
+    /// (`Catalog::packages_size`, Revision 15), the first `i`
     /// puts what they take on the notice row and holds the install; the same `i` again lets it
     /// go. `tlstore install --progress` asks nothing, so this is the store's own question,
     /// as `Go ahead?` is the terminal's.
     pub fn confirm_install(&mut self, names: &[String]) -> bool {
-        let heavy = names
-            .iter()
-            .filter(|n| !self.cat.item(n).is_some_and(|i| i.installed.is_some()))
-            .find_map(|n| self.cat.info(n).packages_size());
-        let Some((dl, disk)) = heavy else {
+        let Some((dl, disk)) = self.cat.packages_size(names) else {
             self.confirm = None;
             return true;
         };
