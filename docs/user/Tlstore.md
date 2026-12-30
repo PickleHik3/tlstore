@@ -31,7 +31,7 @@ edition; these are most of them.
 | --- | --- |
 | `btop` | A resource monitor with the whole phone in view — every process, disk and network interface — run as the shell user through Shizuku. Launcher only. |
 | `claude-code` | [Claude Code](https://claude.com/claude-code), Anthropic's coding agent for the terminal. About 200 MB. |
-| `codex` | [Codex](https://github.com/openai/codex), OpenAI's coding agent for the terminal, from Termux's own package. About 400 MB. |
+| `codex` | [Codex](https://github.com/openai/codex), OpenAI's coding agent for the terminal, from Termux's own package. About 430 MB. |
 | `dawn` | A writing pad for the terminal: your markdown takes shape as you type, headings and all. |
 | `fastfetch` | System information beside an animated logo. It brings the layout; drop any GIF of yours at `~/Pictures/gif/skel.gif` and it plays there, otherwise you get text. |
 | `fish-shell` | The fish shell with the launcher's setup: a Pure-style prompt with icons in your wallpaper's colours, `eza`, `zoxide`, and the plugins below. |
@@ -148,7 +148,7 @@ ones it added and clear what it downloaded. Say no and they simply stay.
 ## Items that bring large packages with them
 
 A few items need big packages from Termux. terminal-browser, for one, runs on Termux's Electron,
-which with the libraries it needs comes to about 194 MB to download and 1040 MB on disk on a fresh
+which with the libraries it needs comes to about 210 MB to download and 1113 MB on disk on a fresh
 Termux. The store tells you before anything is installed, whenever the packages come to more than
 50 MB:
 
@@ -160,7 +160,7 @@ Termux. The store tells you before anything is installed, whenever the packages 
   ```
   $ tlstore install terminal-browser
   Installing: x11-repo, electron43, terminal-browser
-  The packages this needs from Termux take 190 MB to download and 1040 MB more on disk.
+  The packages this needs from Termux take 205 MB to download and 1100 MB more on disk.
   Go ahead? [Y/n]
   ```
 
@@ -323,7 +323,7 @@ claude
 ## Codex
 
 `tlstore install codex` installs Codex, OpenAI's coding agent for the terminal. It is Termux's own
-`codex` package, about 400 MB. Its own update check is switched off — `tlstore upgrade` (or
+`codex` package, about 430 MB. Its own update check is switched off — `tlstore upgrade` (or
 `pkg upgrade`) is how it gets new versions; the store does not say when one is out. If you installed
 Codex from the store before it became a Termux package, the store shows that as an update: it
 installs the package and takes its old copy away. Your sign-in and settings in `~/.codex` stay. In

@@ -84,6 +84,7 @@ echo "pkg \$*" >> "$ROOT/pkg.log"
 [ "\${1:-}" = install ] || exit 0
 shift
 [ "\${1:-}" = -y ] && shift
+[ "\${1:-}" = --no-install-recommends ] && shift
 for p in "\$@"; do
     if [ "\$p" = electron42 ] && [ ! -e "$ROOT/lists-x11" ]; then
         echo "E: Unable to locate package \$p"; exit 100
@@ -102,6 +103,13 @@ case "\${1:-}" in
         exit 0
         ;;
     install)
+        case "\$*" in
+            *"-q x11-repo")
+                echo "Need to get 1204 B of archives."
+                echo "After this operation, 53.2 kB of additional disk space will be used."
+                exit 1
+                ;;
+        esac
         if [ -f "$ROOT/apt-out" ]; then
             cat "$ROOT/apt-out"
             exit "\$(cat "$ROOT/apt-rc" 2>/dev/null || echo 0)"
@@ -153,7 +161,7 @@ write_catalog() {
         printf 'big\tarchive\t%s\t*\tfile://%s/big.tgz\t%s\t-\t%s\texe=bin/app;pkg-size=153,862;pkg-what=%s\tA browser that needs Electron.\t%s\n' \
             "$3" "$FX" "$(sha "$FX/big.tgz")" "$deps" "$BIG_WHAT" "$R5_NONE"
         printf 'x11-repo\tpkg\t-\t*\tx11-repo\t-\t-\t-\thidden=1;repo=1\tTurns on the x11 package source.\t%s\n' "$R5_NONE"
-        printf 'electron42\tpkg\t-\t*\telectron42\t-\t-\tx11-repo\thidden=1\tTermux'"'"'s Electron.\t%s\n' "$R5_NONE"
+        printf 'electron42\tpkg\t-\t*\telectron42\t-\t-\tx11-repo\thidden=1;recommends=0\tTermux'"'"'s Electron.\t%s\n' "$R5_NONE"
         printf 'newheavy\tpkg\t-\t*\tnewheavy\t-\t-\t-\thidden=1\tA part a later list adds.\t%s\n' "$R5_NONE"
         printf 'small\tpkg\t-\t*\tsmallpkg\t-\t-\t-\t-\tA small package.\t%s\n' "$R5_NONE"
         printf 'heavypkg\tpkg\t-\t*\theavypkg\t-\t-\t-\tpkg-size=98,408;pkg-what=Heavy and its libraries\tA large package of its own.\t%s\n' "$R5_NONE"
@@ -340,8 +348,9 @@ EOF
     expect_status "big installs on a stock Termux" 0
     a="$(log_line '^pkg install -y x11-repo$')"
     b="$(log_line '^apt-get update')"
-    c="$(log_line '^pkg install -y.* electron42')"
-    if [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]; then pass; else fail "x11-repo alone, then apt-get update, then electron42" "$(cat "$ROOT/pkg.log")"; fi
+    c="$(log_line '^pkg install -y --no-install-recommends electron42$')"
+    if [ -n "$a" ] && [ -n "$b" ] && [ -n "$c" ] && [ "$a" -lt "$b" ] && [ "$b" -lt "$c" ]; then pass; else fail "x11-repo alone, then apt-get update, then electron42 without what it only recommends" "$(cat "$ROOT/pkg.log")"; fi
+    if [ "$(grep -c '^pkg install' "$ROOT/pkg.log")" = 2 ]; then pass; else fail "and x11-repo is not asked for again" "$(cat "$ROOT/pkg.log")"; fi
     expect_out "it says why x11-repo goes first" "Installing x11-repo first"
     if [ -x "$TESTHOME/.local/bin/big" ]; then pass; else fail "and big itself is in place"; fi
 
@@ -350,7 +359,24 @@ EOF
     tl install big -y
     expect_status "with the source already there" 0
     if grep -q '^apt-get update' "$ROOT/pkg.log"; then fail "the lists are not read again for nothing" "$(cat "$ROOT/pkg.log")"; else pass; fi
-    if [ "$(grep -c '^pkg install' "$ROOT/pkg.log")" = 1 ]; then pass; else fail "one package-manager call, as before" "$(cat "$ROOT/pkg.log")"; fi
+    if grep -q '^pkg install -y --no-install-recommends electron42$' "$ROOT/pkg.log"; then pass; else fail "electron42 still goes without what it only recommends" "$(cat "$ROOT/pkg.log")"; fi
+
+    # recommends=0 holds for that row's packages alone (Revision 22).
+    fresh
+    : > "$ROOT/have/x11-repo"; : > "$ROOT/lists-x11"
+    apt_says 1 <<'EOF'
+Need to get 75.3 MB of archives.
+After this operation, 414 MB of additional disk space will be used.
+EOF
+    tl install big small -y
+    expect_status "big and small together" 0
+    if grep -q '^pkg install -y.* smallpkg' "$ROOT/pkg.log" && ! grep -q '^pkg install.*no-install-recommends.*smallpkg' "$ROOT/pkg.log"; then pass; else fail "small's package is installed the usual way" "$(cat "$ROOT/pkg.log")"; fi
+    if grep -q '^pkg install -y --no-install-recommends electron42$' "$ROOT/pkg.log"; then pass; else fail "and electron42 in a call of its own" "$(cat "$ROOT/pkg.log")"; fi
+    if grep -q '^apt-get install --print-uris --assume-no -q --no-install-recommends electron42 ' "$ROOT/pkg.log"; then pass; else fail "apt weighs it the same way" "$(cat "$ROOT/pkg.log")"; fi
+    expect_out "and the two calls' figures are added up" "take 150 MB to download and 828 MB more on disk"
+    : > "$ROOT/pkg.log"
+    tl upgrade -y
+    if grep -q '^pkg install -y smallpkg x11-repo electron42$' "$ROOT/pkg.log" && ! grep -q 'no-install-recommends' "$ROOT/pkg.log"; then pass; else fail "once it is here, an upgrade takes it along with the rest" "$(cat "$ROOT/pkg.log")"; fi
 
     fresh
     : > "$ROOT/broken/x11-repo"
@@ -366,6 +392,7 @@ EOF
     expect_status "on pacman" 0
     if grep -q '^pacman -Sy --needed --noconfirm x11-repo$' "$ROOT/pkg.log"; then pass; else fail "x11-repo goes in a call of its own there too" "$(cat "$ROOT/pkg.log")"; fi
     if grep -q '^apt-get' "$ROOT/pkg.log"; then fail "and apt-get is never run on pacman" "$(cat "$ROOT/pkg.log")"; else pass; fi
+    if grep -q '^pacman -Sy --needed --noconfirm electron42$' "$ROOT/pkg.log"; then pass; else fail "nor is pacman given apt's option" "$(cat "$ROOT/pkg.log")"; fi
 
     # A large package that is an item itself (codex): its size is said while it is not here, and
     # not on every upgrade after that, which pacman checks anyway.
@@ -392,7 +419,7 @@ EOF
         echo "bad=$pa_pkg_bad"'
     expect_out "pm_run: x11-repo first" "pm: pkg install -y x11-repo"
     expect_out "pm_run: then the lists" "pm: apt-get update"
-    if printf '%s\n' "$OUT" | grep -n '^pm:' | tr '\n' ' ' | grep -q '1:pm: pkg install -y x11-repo 2:pm: apt-get update 3:pm: pkg install -y x11-repo electron42'; then pass; else fail "pm_run: in that order, the rest last" "$OUT"; fi
+    if printf '%s\n' "$OUT" | grep -n '^pm:' | tr '\n' ' ' | grep -q '1:pm: pkg install -y x11-repo 2:pm: apt-get update 3:pm: pkg install -y --no-install-recommends electron42'; then pass; else fail "pm_run: in that order, the rest last" "$OUT"; fi
     expect_out "pm_run: every pkg row is there afterwards" "bad=$"
 
     # --- update: asks only when the packages it needs are large ---
@@ -568,6 +595,15 @@ done
 bc_items "exe=bin/app;repo=1" "hidden=1" > "$BC/scripts/items.tsv"
 bc_build
 if [ "$ST" != 0 ]; then pass; else fail "build-catalog.sh refuses repo=1 on an archive"; fi
+bc_items "exe=bin/app" "hidden=1;repo=1;recommends=0" > "$BC/scripts/items.tsv"
+bc_build
+expect_status "build-catalog.sh takes recommends=0 on a pkg item" 0
+bc_items "exe=bin/app" "hidden=1;repo=1;recommends=1" > "$BC/scripts/items.tsv"
+bc_build
+if [ "$ST" != 0 ]; then pass; else fail "build-catalog.sh refuses recommends= other than 0"; fi
+bc_items "exe=bin/app;recommends=0" "hidden=1;repo=1" > "$BC/scripts/items.tsv"
+bc_build
+if [ "$ST" != 0 ]; then pass; else fail "build-catalog.sh refuses recommends=0 on an archive"; fi
 bc_items "exe=bin/app" "hidden=1;repo=yes" > "$BC/scripts/items.tsv"
 bc_build
 if [ "$ST" != 0 ]; then pass; else fail "build-catalog.sh refuses repo= other than 1"; fi

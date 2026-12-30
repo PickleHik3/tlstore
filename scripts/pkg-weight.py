@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """What Termux packages weigh on a stock Termux, for an item's pkg-size= option.
 
-    python3 -I scripts/pkg-weight.py [--arch aarch64] [--index FILE]... [--have NAMES] PACKAGE...
+    python3 -I scripts/pkg-weight.py [--arch aarch64] [--index FILE]... [--have NAMES]
+                                     [--no-recommends] PACKAGE...
 
 An item whose packages pull in a lot (terminal-browser: Termux's electron43 and the libraries it
 needs) says so on its store page with `pkg-size=<download MB>,<disk MB>` (docs/SPEC.md,
 Revision 15). This prints those two figures, computed rather than guessed: every package the named
-ones depend on, all the way down, minus what a fresh Termux already has, summed from the Size
-(download) and Installed-Size (on disk) fields of Termux's own package indexes.
+ones depend on or recommend, all the way down, as apt installs them, minus what a fresh Termux
+already has, summed from the Size (download) and Installed-Size (on disk) fields of Termux's own
+package indexes. --no-recommends leaves out what is only recommended, for the packages of a
+recommends=0 row (Revision 22).
 
 A fresh Termux is taken to be everything the indexes mark `Essential: yes` (the bootstrap's
 core) plus the bootstrap's few extras (BOOTSTRAP_EXTRAS below), with their dependencies. --have
@@ -52,14 +55,16 @@ def read_index(text, into):
 
 def fetch_index(repo, dist, arch):
     url = f"{MIRROR}/{repo}/dists/{dist}/main/binary-{arch}/Packages"
-    with urllib.request.urlopen(url, timeout=60) as r:
+    # The mirror refuses Python's own client name.
+    request = urllib.request.Request(url, headers={"User-Agent": "pkg-weight"})
+    with urllib.request.urlopen(request, timeout=60) as r:
         return r.read().decode("utf-8", "replace")
 
 
-def depends(fields):
+def depends(fields, recommends):
     """The names a package depends on: the first choice of each alternative, versions dropped."""
     out = []
-    for key in ("Pre-Depends", "Depends"):
+    for key in ("Pre-Depends", "Depends") + (("Recommends",) if recommends else ()):
         for part in fields.get(key, "").split(","):
             part = part.strip()
             if part:
@@ -67,16 +72,16 @@ def depends(fields):
     return out
 
 
-def closure(names, index):
-    """Every package in `names` and everything they need, as far as the index knows them."""
+def closure(names, index, recommends=False, base=()):
+    """`names` and everything they need beyond `base`, as far as the index knows them."""
     seen = set()
     todo = list(names)
     while todo:
         name = todo.pop()
-        if name in seen or name not in index:
+        if name in seen or name in base or name not in index:
             continue
         seen.add(name)
-        todo.extend(depends(index[name]))
+        todo.extend(depends(index[name], recommends))
     return seen
 
 
@@ -88,6 +93,8 @@ def main():
                     help="a local Packages file to read instead of the mirror (repeatable)")
     ap.add_argument("--have", default="", metavar="NAMES",
                     help="more packages to count as already installed, comma separated")
+    ap.add_argument("--no-recommends", action="store_true",
+                    help="leave out packages that are only recommended")
     a = ap.parse_args()
 
     index = {}
@@ -107,7 +114,7 @@ def main():
     essential = [n for n, f in index.items() if f.get("Essential") == "yes"]
     extra = [n for n in a.have.split(",") if n]
     base = closure(essential + list(BOOTSTRAP_EXTRAS) + extra, index)
-    need = closure(a.packages, index) - base
+    need = closure(a.packages, index, not a.no_recommends, base)
 
     dl = sum(int(index[p].get("Size", 0)) for p in need)
     disk = sum(int(index[p].get("Installed-Size", 0)) * 1024 for p in need)

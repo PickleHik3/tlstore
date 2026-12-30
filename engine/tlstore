@@ -56,7 +56,7 @@
 
 set -u
 
-TLSTORE_VERSION=0.31
+TLSTORE_VERSION=0.32
 
 # The first tlstore whose `update` only refreshes and lists (Revision 19);
 # `upgrade` installs. An engine before it hands an update it has just
@@ -1679,7 +1679,7 @@ weigh_parse() {
         END { if (seen) printf "%d %d\n", mb(dl), mb(disk) }'
 }
 
-# weigh_apt <packages> — what apt says this phone still needs for them: wa_dl and wa_disk, in
+# weigh_apt [option] <packages> — what apt says this phone still needs for them: wa_dl and wa_disk, in
 # MB, both 0 when nothing is missing. --print-uris keeps it from ever installing: apt asks
 # before it installs more than the names it was given, and --assume-no answers that; with
 # nothing more to add it would install without asking, and --print-uris stops it there and
@@ -5455,13 +5455,15 @@ plan_tsv() {
 
 # plan_pkg_list [rows] — the Termux packages the plan's install rows need: pl_pkgs (every pkg
 # row's packages), pl_repo (the packages of repo=1 rows that are not here yet, which add a
-# package source; Revision 15) and pl_repo_rows (those rows), pl_tools (the build= tools that
-# are missing), pl_names (every install row) and pl_first (the first pkg row). [rows] leaves out
-# the packages of those rows and of the rows that require one of them.
+# package source; Revision 15) and pl_repo_rows (those rows), pl_lean (the packages of
+# recommends=0 rows that are not here yet, which are not in pl_pkgs; Revision 22), pl_tools (the
+# build= tools that are missing), pl_names (every install row) and pl_first (the first pkg row).
+# [rows] leaves out the packages of those rows and of the rows that require one of them.
 plan_pkg_list() {
     pl_pkgs=""
     pl_repo=""
     pl_repo_rows=""
+    pl_lean=""
     pl_names=""
     pl_first=""
     pl_ifs="$IFS"
@@ -5485,8 +5487,15 @@ plan_pkg_list() {
         fi
         pl_row=$(row "$pl_n")
         pl_src=$(field "$pl_row" 5)
-        pl_pkgs="$pl_pkgs $pl_src"
-        [ "$(opt "$(field "$pl_row" 9)" repo)" = 1 ] || continue
+        pl_opts=$(field "$pl_row" 9)
+        if [ "$(opt "$pl_opts" recommends)" = 0 ]; then
+            for pl_p in $pl_src; do
+                if pkg_present "$pl_p"; then pl_pkgs="$pl_pkgs $pl_p"; else pl_lean="$pl_lean $pl_p"; fi
+            done
+        else
+            pl_pkgs="$pl_pkgs $pl_src"
+        fi
+        [ "$(opt "$pl_opts" repo)" = 1 ] || continue
         for pl_p in $pl_src; do
             pkg_present "$pl_p" && continue
             pl_repo="$pl_repo $pl_p"
@@ -5508,7 +5517,9 @@ plan_pkg_list() {
 # that is not here yet (it adds a package source; Revision 15) goes first, in
 # a call of its own, and the lists are read again (pkg_refresh) before the
 # rest, which may come from that source; when that fails, what needs it is
-# left out of the rest. Sets pa_first_pkg (the first pkg row, which the
+# left out of the rest. On apt the new packages of recommends=0 rows go last, in
+# a call that leaves out what they only recommend (Revision 22); pacman never
+# installs those. Sets pa_first_pkg (the first pkg row, which the
 # calls' --progress steps belong to), pa_pkg_at (how far those steps got),
 # pa_pkg_bad (pkg rows whose packages are not all present afterwards) and
 # pa_tools_bad (build tools that did not arrive); the tools it added go in
@@ -5517,9 +5528,10 @@ plan_packages() {
     plan_pkg_list
     pa_first_pkg="$pl_first"
     pp_pkgs="$pl_pkgs"
+    pp_lean="$pl_lean"
     pp_missing="$pl_tools"
     pp_ifs="$IFS"
-    [ -n "$pp_pkgs$pp_missing" ] || return 0
+    [ -n "$pp_pkgs$pp_lean$pp_missing" ] || return 0
 
     if [ "$PROGRESS" = 1 ] && [ -n "$pa_first_pkg" ]; then
         CANCEL_ITEM="$pa_first_pkg"
@@ -5536,22 +5548,30 @@ plan_packages() {
             pp_rc=1
             plan_pkg_list "$pl_repo_rows"
             pp_pkgs="$pl_pkgs"
+            pp_lean="$pl_lean"
+        else
+            pp_pkgs=""
+            for pp_p in $pl_pkgs; do
+                in_list "$pl_repo" "$pp_p" || pp_pkgs="$pp_pkgs $pp_p"
+            done
         fi
     fi
     [ -n "$(printf '%s' "$pp_pkgs" | tr -d ' ')" ] || pp_pkgs=""
     [ -z "$pp_missing" ] || say "Installing what is needed to build:$pp_missing"
-    if [ -n "$pp_pkgs" ]; then
+    if [ -n "$pp_pkgs$pp_lean" ]; then
         if [ "$PLAN_VERB" = update ]; then
             say "Updating packages"
         else
-            say "Installing packages: $(words_list "$pp_pkgs")"
+            say "Installing packages: $(words_list "$pp_pkgs$pp_lean")"
         fi
     fi
     # shellcheck disable=SC2086  # lists of package names, split on purpose
-    if [ -z "$pp_pkgs$pp_missing" ]; then
+    if have pacman; then
+        [ -z "$pp_pkgs$pp_lean$pp_missing" ] ||
+            pm_run pacman -Sy --needed --noconfirm $pp_missing $pp_pkgs $pp_lean || pp_rc=1
+        pp_lean=""
+    elif [ -z "$pp_pkgs$pp_missing" ]; then
         :
-    elif have pacman; then
-        pm_run pacman -Sy --needed --noconfirm $pp_missing $pp_pkgs || pp_rc=1
     elif [ "$PLAN_VERB" = update ] && have apt; then
         # --only-upgrade passes by a package that is not here yet: one a new
         # part brings, or an item that has become a package.
@@ -5565,6 +5585,8 @@ plan_packages() {
     else
         install_pkg $pp_missing $pp_pkgs || pp_rc=1
     fi
+    # shellcheck disable=SC2086
+    [ -z "$pp_lean" ] || install_pkg --no-install-recommends $pp_lean || pp_rc=1
     pa_pkg_at="$PROGRESS_AT"
     CANCEL_ITEM=""
     # The one job-level error: the root cause, before the rows say what it cost.
@@ -5595,6 +5617,19 @@ plan_packages() {
     IFS="$pp_ifs"
 }
 
+# plan_weigh_apt — weigh_apt for the calls plan_packages will make on apt, added up.
+plan_weigh_apt() {
+    # shellcheck disable=SC2086  # lists of package names, split on purpose
+    weigh_apt $pl_tools $pl_pkgs || return 1
+    [ -n "$pl_lean" ] || return 0
+    pwa_dl="$wa_dl"
+    pwa_disk="$wa_disk"
+    # shellcheck disable=SC2086
+    weigh_apt --no-install-recommends $pl_lean || return 1
+    wa_dl=$((wa_dl + pwa_dl))
+    wa_disk=$((wa_disk + pwa_disk))
+}
+
 # plan_weigh — what the plan's Termux packages take, before anything is installed (Revision 15):
 # pw_dl and pw_disk in MB, and pw_how, which says where the figures came from. `apt` is what apt
 # says this phone still needs for the same packages plan_packages will ask for (0 and 0 when
@@ -5610,10 +5645,9 @@ plan_weigh() {
     pw_what=""
     if [ "${1:-}" != catalog ]; then
         plan_pkg_list
-        [ -n "$(printf '%s' "$pl_pkgs$pl_tools" | tr -d ' ')" ] || return 0
+        [ -n "$(printf '%s' "$pl_pkgs$pl_lean$pl_tools" | tr -d ' ')" ] || return 0
     fi
-    # shellcheck disable=SC2086  # lists of package names, split on purpose
-    if [ "${1:-}" != catalog ] && weigh_apt $pl_tools $pl_pkgs; then
+    if [ "${1:-}" != catalog ] && plan_weigh_apt; then
         pw_dl="$wa_dl"
         pw_disk="$wa_disk"
         pw_how=apt
