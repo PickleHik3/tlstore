@@ -44,10 +44,10 @@
 # NDK, Node 22 or later, pnpm 10.13.1 (the fork's packageManager), git, curl, GNU tar, gzip.
 set -euo pipefail
 
-TB_UPSTREAM=v0.16.4                 # the upstream release the fork's tl branch is built on
-TB_VERSION=$TB_UPSTREAM+87eedb0     # ... plus the fork's commit
+TB_UPSTREAM=v0.19.0                 # the upstream release the fork's tl branch is built on
+TB_VERSION=$TB_UPSTREAM+8f44590     # ... plus the fork's commit
 TB_URL="https://github.com/PickleHik3/terminal-browser.git"
-TB_COMMIT="87eedb02710a7026f5127bf3b10cc0d3e4369436"   # tl: v0.16.4 and pixel v0.3.7 (48ee6cb) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), visibility reports (mode 2033), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session, patches in one reused file, recordings in Termux's own temporary folder, a failed browser start repeated (CLI and daemon stamp the same binary)
+TB_COMMIT="8f445906fb986cbc4378fd59e674e9d525df83bf"   # tl: upstream dd6204bb (v0.19.0 and what followed it up to --headless and attach; the next commits need a newer Electron than Termux has) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session, patches in one reused file, recordings in Termux's own temporary folder, a failed browser start repeated (CLI and daemon stamp the same binary)
 TB_PNPM=10.13.1
 AB_VERSION=v0.38.1
 AB_URL="https://github.com/vercel-labs/agent-browser.git"
@@ -275,6 +275,10 @@ chmod 755 "$stage/electron/pixel"
 cat > "$stage/bin/terminal-browser" <<'EOF'
 #!/bin/sh
 # terminal-browser as tlstore ships it: upstream's launcher, run on Termux's Electron.
+case "$0" in
+  /*) export TERMINAL_BROWSER_LAUNCHER="$0" ;;
+  */*) export TERMINAL_BROWSER_LAUNCHER="$PWD/$0" ;;
+esac
 SELF="$0"
 while [ -L "$SELF" ]; do
   LINK="$(readlink "$SELF")"
@@ -325,14 +329,21 @@ if [ -z "${PULSE_SERVER:-}" ] && command -v pulseaudio >/dev/null 2>&1; then
   esac
 fi
 
-# The CLI puts agent-browser's socket under $XDG_RUNTIME_DIR (else ~/.local/state), and
-# agent-browser refuses a socket path longer than 103 bytes: under ~/.local/state, or a
-# $TMPDIR-based XDG_RUNTIME_DIR as termux-x11 setups use, `terminal-browser action` cannot
-# connect. The app's own cache directory (/data/data/<package>/cache) is short enough, so it
-# always wins; $PREFIX/tmp only if that cannot be written.
-XDG_RUNTIME_DIR="${PREFIX%/files/usr}/cache"
-if [ ! -d "$XDG_RUNTIME_DIR" ] || [ ! -w "$XDG_RUNTIME_DIR" ]; then
-  XDG_RUNTIME_DIR="$PREFIX/tmp"
+# Every terminal has to reach the same browser, and the CLI finds it by a socket under
+# $XDG_RUNTIME_DIR, which only some set (termux-x11 setups do). So it is always the app's own cache
+# directory (/data/data/<package>/cache), or $PREFIX/tmp if that cannot be written.
+#
+# A browser with a profile folder of its own ($TERMINAL_BROWSER_APPDATA) is a separate one: it keeps
+# the $XDG_RUNTIME_DIR it was given, or uses that folder. With the shared directory, which a program
+# started from the browser inherits, it would reach the user's browser, and their sign-ins.
+SHARED_RUNTIME="${PREFIX%/files/usr}/cache"
+if [ ! -d "$SHARED_RUNTIME" ] || [ ! -w "$SHARED_RUNTIME" ]; then
+  SHARED_RUNTIME="$PREFIX/tmp"
+fi
+if [ -z "${TERMINAL_BROWSER_APPDATA:-}" ]; then
+  XDG_RUNTIME_DIR="$SHARED_RUNTIME"
+elif [ "${XDG_RUNTIME_DIR:-$SHARED_RUNTIME}" = "$SHARED_RUNTIME" ]; then
+  XDG_RUNTIME_DIR="$TERMINAL_BROWSER_APPDATA"
 fi
 export XDG_RUNTIME_DIR
 

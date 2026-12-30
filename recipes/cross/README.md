@@ -249,7 +249,7 @@ Device-verified 2026-08-16 on Pong (A065, Android 16), running inside the launch
   Electron), pixel's TypeScript, the two esbuild bundles,
   `generate-skill.sh`, `copy-react-grab.sh` — and stages the tree as release.sh does, without
   electron, agent-browser or the bundles' source maps. Needs Node 22+ and pnpm 10.13.1. `VERSION` stays
-  upstream's (`v0.16.1`): the browser compares it with upstream's latest release.
+  the upstream release the fork is built on: the browser compares it with upstream's latest release.
 - Runs on Termux's `electron43` (43.x, x11 repository), not upstream's patched Electron 44, which is
   glibc. `electron/pixel` is a two-line script that execs `$PREFIX/lib/electron43/electron`.
 - `pixel.node` is the fork's, built for Android: no clipboard image paste (arboard
@@ -265,9 +265,10 @@ Device-verified 2026-08-16 on Pong (A065, Android 16), running inside the launch
   names.
 - `terminal-browser upgrade` is refused by the launcher script (it would install upstream's glibc
   build), and telemetry is off unless `TERMINAL_BROWSER_NO_TELEMETRY` or `DO_NOT_TRACK` is set.
-  It also points `XDG_RUNTIME_DIR` at the app's cache directory (agent-browser refuses socket
-  paths over 103 bytes, which `~/.local/state` and `$TMPDIR` both exceed) and unsets `DISPLAY` and
-  `WAYLAND_DISPLAY`, so Chromium always takes the headless ozone platform.
+  It also points `XDG_RUNTIME_DIR` at the app's cache directory, so every terminal reaches the same
+  browser, and unsets `DISPLAY` and `WAYLAND_DISPLAY`, so Chromium always takes the headless ozone
+  platform. A browser with a profile folder of its own (`TERMINAL_BROWSER_APPDATA`) keeps the
+  `XDG_RUNTIME_DIR` it was given, or uses that folder, and so stays apart from the user's.
 
 **kitten**
 

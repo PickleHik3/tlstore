@@ -51,6 +51,17 @@ decides. A pane too narrow to share (under 88 columns side by side, under 48 row
 the browser in a new launcher window instead, and `ls` and `action` still find it. Quitting the
 browser closes its pane.
 
+An agent that only needs a page for itself can open it with no pane at all, and you can bring it
+into one when a site wants you to sign in or prove you are human:
+
+```sh
+terminal-browser --headless localhost:3000
+terminal-browser attach
+```
+
+Quit it there and the page carries on in the background. It closes after 30 minutes without use, or
+with `terminal-browser close` and its id, which `terminal-browser ls --all` shows.
+
 ## Mobile or desktop sites
 
 Inside the launcher, sites are asked for their mobile version, as a phone's browser would, so
