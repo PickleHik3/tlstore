@@ -45,9 +45,9 @@
 set -euo pipefail
 
 TB_UPSTREAM=v0.19.0                 # the upstream release the fork's tl branch is built on
-TB_VERSION=$TB_UPSTREAM+024db17     # ... plus the fork's commit
+TB_VERSION=$TB_UPSTREAM+f96002e     # ... plus the fork's commit
 TB_URL="https://github.com/PickleHik3/terminal-browser.git"
-TB_COMMIT="024db174ce9fef9a3feddacb87d4df2a5d512235"   # tl: upstream dd6204bb (v0.19.0 and what followed it up to --headless and attach; the next commits need a newer Electron than Termux has) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session, patches in one reused file, recordings in Termux's own temporary folder, a failed browser start repeated (CLI and daemon stamp the same binary)
+TB_COMMIT="f96002e84666eff9c88f99463220216c56395d3e"   # tl: upstream dd6204bb (v0.19.0 and what followed it up to --headless and attach; the next commits need a newer Electron than Termux has) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session, patches in one reused file, recordings in Termux's own temporary folder, a failed browser start repeated (CLI and daemon stamp the same binary), no sound from a page without a pane
 TB_PNPM=10.13.1
 AB_VERSION=v0.38.1
 AB_URL="https://github.com/vercel-labs/agent-browser.git"
@@ -303,30 +303,53 @@ fi
 
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 
-# Chromium plays sound through PulseAudio, which electron43 depends on but nothing starts. Chromium
-# holds its connection for as long as it runs, so the daemon outlives every page and exits a minute
-# after the last browser quits. libpulse finds the socket under $XDG_RUNTIME_DIR, which changes
-# below, so the address is resolved here, before that.
-#
+# Chromium plays sound through PulseAudio, which electron43 depends on but nothing starts. Only a
+# browser somebody sees needs a server. One without a pane is silent, but may get a pane later, so it
+# is told where the server will be; the other commands talk to a browser that already runs.
+SOUND=start
+case "${1:-}" in
+  ls|action|close|new-tab|clear-browsing-data|shutdown|setup|config|site|claude-bridge|capabilities) SOUND= ;;
+  help|-h|--help|-v|--version) SOUND= ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    --headless) SOUND="${SOUND:+find}" ;;
+    --) break ;;
+  esac
+done
+
 # The launcher runs its own sound server and gives its shells PULSE_SERVER for it. A PULSE_SERVER
 # that does not answer (the launcher's sound was off when the shell started, or it stopped since)
-# is dropped, and the launcher's socket is tried before anything is started: a second daemon would
-# fight it for the speaker. Only with neither is a daemon of our own started.
-if [ -n "${PULSE_SERVER:-}" ] && command -v pactl >/dev/null 2>&1 \
-   && ! pactl info >/dev/null 2>&1; then
-  unset PULSE_SERVER
-fi
-LAUNCHER_PULSE="$PREFIX/var/run/termux-launcher/sound/native"
-if [ -z "${PULSE_SERVER:-}" ] && [ -S "$LAUNCHER_PULSE" ] \
-   && PULSE_SERVER="unix:$LAUNCHER_PULSE" pactl info >/dev/null 2>&1; then
-  export PULSE_SERVER="unix:$LAUNCHER_PULSE"
-fi
-if [ -z "${PULSE_SERVER:-}" ] && command -v pulseaudio >/dev/null 2>&1; then
-  pulseaudio --check 2>/dev/null || pulseaudio --start --exit-idle-time=60 >/dev/null 2>&1
-  PULSE_SOCKET="$(pactl info 2>/dev/null | sed -n 's/^Server String: //p')"
-  case "$PULSE_SOCKET" in
-    /*) export PULSE_SERVER="unix:$PULSE_SOCKET" ;;
-  esac
+# is dropped, and the running servers are tried before anything is started: the launcher's, ours,
+# and the user's own. A second daemon would fight the first for the speaker.
+#
+# Each is asked at its socket. `pulseaudio --check` goes by the name of the process, which is the
+# linker's where Android has programs started through it (over adb), so it never sees one running.
+#
+# Ours has a fixed directory: libpulse's default hangs on $XDG_RUNTIME_DIR, which changes below. It
+# exits a minute after the last browser that used it quits.
+sound_answers() { PULSE_SERVER="$1" pactl info >/dev/null 2>&1; }
+if [ -n "$SOUND" ] && command -v pactl >/dev/null 2>&1; then
+  if [ -n "${PULSE_SERVER:-}" ] && ! sound_answers "$PULSE_SERVER"; then
+    unset PULSE_SERVER
+  fi
+  OUR_PULSE="$PREFIX/var/run/terminal-browser-pulse"
+  if [ -z "${PULSE_SERVER:-}" ]; then
+    for socket in "$PREFIX/var/run/termux-launcher/sound/native" "$OUR_PULSE/native" \
+                  "${XDG_RUNTIME_DIR:-$PREFIX/tmp}/pulse/native" "$HOME"/.config/pulse/*-runtime/native; do
+      if [ -S "$socket" ] && sound_answers "unix:$socket"; then
+        export PULSE_SERVER="unix:$socket"
+        break
+      fi
+    done
+  fi
+  if [ -z "${PULSE_SERVER:-}" ]; then
+    export PULSE_RUNTIME_PATH="$OUR_PULSE"
+    if [ "$SOUND" = start ] && command -v pulseaudio >/dev/null 2>&1; then
+      mkdir -p "$PREFIX/var/run"
+      pulseaudio --start --exit-idle-time=60 >/dev/null 2>&1
+    fi
+  fi
 fi
 
 # Every terminal has to reach the same browser, and the CLI finds it by a socket under

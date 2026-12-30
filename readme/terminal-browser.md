@@ -52,7 +52,7 @@ the browser in a new launcher window instead, and `ls` and `action` still find i
 browser closes its pane.
 
 An agent that only needs a page for itself can open it with no pane at all, and you can bring it
-into one when a site wants you to sign in or prove you are human:
+into one when a site wants you to sign in or prove you are human. It makes no sound until then:
 
 ```sh
 terminal-browser --headless localhost:3000   # prints its id, such as 24408-1
