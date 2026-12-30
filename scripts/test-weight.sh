@@ -455,6 +455,21 @@ EOF
     expect_status "a small one" 0
     expect_no_out "asks nothing, as before" "Go ahead?"
 
+    # On pacman there is only the catalog to go by, and an upgrade of big finds its packages here.
+    fresh
+    PATH_KNOB="$PACPATH" tl install big -y
+    mkdir -p "$TESTHOME/.local/share/tlstore"
+    write_catalog "$TESTHOME/.local/share/tlstore/catalog.tsv" 2026101202 2
+    PATH_KNOB="$PACPATH" STDIN_TEXT=$'n\n' tl upgrade --offline
+    expect_status "on pacman, an upgrade of big" 0
+    expect_no_out "does not say it installs what is here" "Also installs"
+    expect_no_out "nor ask" "Go ahead?"
+    expect_no_out "and goes on" "Nothing was updated."
+    write_catalog "$TESTHOME/.local/share/tlstore/catalog.tsv" 2026101203 3
+    rm -f "$ROOT/have/electron42"
+    PATH_KNOB="$PACPATH" STDIN_TEXT=$'n\n' tl upgrade --offline
+    expect_out "with one of them gone it does" "$BIG_LINE"
+
     # --- upgrade on apt: --only-upgrade passes by what is not here yet, so an item that became
     # a package is installed, and the one already here only upgraded ---
     fresh

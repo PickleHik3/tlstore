@@ -5636,8 +5636,9 @@ plan_weigh_apt() {
 # they are all here). When apt cannot say (not here, or one of the packages comes from a source
 # a repo=1 row adds first, which apt does not read yet) it is `catalog`: the sum of the
 # pkg-size= figures of the plan's install rows, a stock Termux's figures, with pw_what naming the
-# packages of the first; a row another weighed row requires is in that one's figures already. `none` when there are no packages, or neither knows. With `catalog`
-# (a dry run) the package manager is not asked for sizes and the catalog's figures are used.
+# packages of the first; a row another weighed row requires is in that one's figures already.
+# `none` when there are no packages, they are all here, or neither knows. With `catalog` (a dry
+# run) the package manager is not asked for sizes and the catalog's figures are used.
 plan_weigh() {
     pw_dl=0
     pw_disk=0
@@ -5655,15 +5656,19 @@ plan_weigh() {
     fi
     pw_ifs="$IFS"
     pw_parts=""
+    pw_new=0
     IFS="$NL"
     for pw_line in $PLAN; do
         IFS="$pw_ifs"
         plan_split "$pw_line"
         [ "$ps_action" = install ] || continue
+        [ "$ps_kind" != pkg ] || pkg_item_present "$ps_name" || pw_new=1
         item_weight "$(field "$(row "$ps_name")" 9)" || continue
         pb_row "$ps_name"
         pw_parts="$pw_parts $prw_need"
     done
+    # An upgrade of an item whose packages are all here brings none.
+    [ "$pw_new" = 1 ] || return 0
     IFS="$NL"
     for pw_line in $PLAN; do
         IFS="$pw_ifs"

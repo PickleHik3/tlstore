@@ -1436,7 +1436,9 @@ recommends is the software driver, which a phone without one of its own needs.
 
 fastfetch, herdr-gui and herdr-nightglass carry `pkg-size=` now; they were over the threshold and
 said nothing before the install. herdr-nightglass requires herdr-gui and its figures hold it, so a
-plan that goes by the catalog's figures leaves out a row that another weighed row requires.
+plan that goes by the catalog's figures leaves out a row that another weighed row requires. It says
+nothing when every package of the plan is here: on pacman, each `upgrade` of such an item used to
+announce all of them again and ask.
 
 `scripts/pkg-weight.py` counts recommended packages now, as apt does, and leaves them out with
 `--no-recommends`. `build-catalog.sh` refuses `recommends=` with any other value or on any other
