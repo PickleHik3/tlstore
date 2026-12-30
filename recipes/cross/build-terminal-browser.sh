@@ -45,9 +45,9 @@
 set -euo pipefail
 
 TB_UPSTREAM=v0.16.4                 # the upstream release the fork's tl branch is built on
-TB_VERSION=$TB_UPSTREAM+2baec25     # ... plus the fork's commit
+TB_VERSION=$TB_UPSTREAM+87eedb0     # ... plus the fork's commit
 TB_URL="https://github.com/PickleHik3/terminal-browser.git"
-TB_COMMIT="2baec2548a8c9bbf2b7206914ce03c41fa0fc33e"   # tl: v0.16.4 and pixel v0.3.7 (48ee6cb) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), visibility reports (mode 2033), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session (CLI and daemon stamp the same binary)
+TB_COMMIT="87eedb02710a7026f5127bf3b10cc0d3e4369436"   # tl: v0.16.4 and pixel v0.3.7 (48ee6cb) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), visibility reports (mode 2033), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session, patches in one reused file, recordings in Termux's own temporary folder, a failed browser start repeated (CLI and daemon stamp the same binary)
 TB_PNPM=10.13.1
 AB_VERSION=v0.38.1
 AB_URL="https://github.com/vercel-labs/agent-browser.git"
@@ -248,6 +248,19 @@ cat > "$stage/electron/pixel" <<'EOF'
 # the environment of the process that execs, so `env` sets it and execs.
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 ELECTRON="$PREFIX/lib/electron43/electron"
+# As Node, Electron lets V8 reserve the largest block of address space it can get before Chromium's
+# allocator looks for its own. A phone's process has 512 GB: when V8 got 260 of them, about one
+# start in a hundred, nothing large enough was left and Electron stopped with "Trap" before any of
+# our code ran. Under this limit (in KB) V8 is refused the 260 GB block and takes 132 GB; a start
+# then uses 206 to 221 GB. Measured on an HTC (Android 15), 2026-12-30: 0 of 1238 starts failed with
+# limits from 225 to 265 GB, 7 of 812 without one; 200 GB and 290 GB are both worse than none.
+# The browser runs without the limit, as its pages would inherit it; the CLI starts it again if it
+# stops this way.
+if [ -n "${ELECTRON_RUN_AS_NODE:-}" ]; then
+  ulimit -S -v 256901120 2>/dev/null
+else
+  ulimit -S -v unlimited 2>/dev/null
+fi
 case "$(readlink /proc/$$/exe 2>/dev/null)" in
   */linker|*/linker64)
     if env TERMUX_EXEC__SYSTEM_LINKER_EXEC__MODE=disable "$PREFIX/bin/true" 2>/dev/null; then
