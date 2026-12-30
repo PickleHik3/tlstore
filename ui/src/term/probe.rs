@@ -48,8 +48,9 @@ impl Caps {
     }
 }
 
-/// Default probe budget.
-pub const PROBE_TIMEOUT: Duration = Duration::from_millis(150);
+/// The longest wait for the terminal's answers; the last one ends it. A window the launcher has
+/// only just opened can take half a second, and a store that did not wait drew no pictures.
+pub const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The query batch. Starts at column 1 of the current (cleared, alternate-screen) line, so
 /// the OSC 66 space either moves the cursor to column 3 or not at all; erases the line after.
@@ -159,12 +160,37 @@ mod tests {
     fn silent_terminal_times_out_quickly_with_nothing() {
         let mut t = Mute { written: Vec::new() };
         let start = Instant::now();
-        let (caps, other) = probe(&mut t, &mut Parser::new(), PROBE_TIMEOUT);
+        let budget = Duration::from_millis(150);
+        let (caps, other) = probe(&mut t, &mut Parser::new(), budget);
         let took = start.elapsed();
-        assert!(took >= PROBE_TIMEOUT && took < Duration::from_millis(250), "took {took:?}");
+        assert!(took >= budget && took < Duration::from_millis(250), "took {took:?}");
         assert_eq!(caps, Caps::default());
         assert!(other.is_empty());
         assert_eq!(t.written, QUERIES.as_bytes());
+    }
+
+    /// A window that is still opening: nothing for 600 ms, then the answer.
+    struct Late(Instant);
+    impl TermIo for Late {
+        fn write_all(&mut self, _b: &[u8]) -> io::Result<()> {
+            Ok(())
+        }
+        fn read_timeout(&mut self, buf: &mut [u8], timeout: Duration) -> io::Result<usize> {
+            let left = Duration::from_millis(600).saturating_sub(self.0.elapsed());
+            std::thread::sleep(left.min(timeout));
+            if left > timeout {
+                return Ok(0);
+            }
+            let answer = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;c";
+            buf[..answer.len()].copy_from_slice(answer);
+            Ok(answer.len())
+        }
+    }
+
+    #[test]
+    fn a_window_still_opening_is_waited_for() {
+        let (caps, _) = probe(&mut Late(Instant::now()), &mut Parser::new(), PROBE_TIMEOUT);
+        assert!(caps.kitty_graphics && caps.answered);
     }
 
     #[test]

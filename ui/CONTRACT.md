@@ -1,7 +1,7 @@
 # tlstore-ui contract (Revision 9) — header, Front, Item, Installing, the store updating itself
 
 crate tlstore_ui — use tlstore_ui::{app::*, render::*, layout::*, palette::*, picture::*, term::{Event,Key,Mouse,MouseKind,Size,Caps}};
-app::run(first: Box<dyn Screen>, Options::default()) -> io::Result<()>  // opens tty, probes (≤150ms), loops, restores; Ctrl-C/SIGTERM quit
+app::run(first: Box<dyn Screen>, Options::default()) -> io::Result<()>  // opens tty, probes (until the last answer, ≤2 s), loops, restores; Ctrl-C/SIGTERM quit
 trait Screen { draw(&mut self, f:&mut Frame); handle(&mut self, ev:&Event, ctx:&mut Ctx)->Nav; animating()->bool; tick(now,ctx)->bool; watch()->Vec<RawFd>;
   finished()->bool /*asked after every tick: true ends the loop as a quit does, terminal restored*/ }
 Ctx { size: Size{cols,rows,cell_w,cell_h}, caps: Caps, palette: Palette, pics: Pictures, motion: bool /*TLSTORE_MOTION!=0*/, home, cell_known }
