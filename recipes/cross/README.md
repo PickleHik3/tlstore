@@ -267,8 +267,8 @@ Device-verified 2026-08-16 on Pong (A065, Android 16), running inside the launch
   build), and telemetry is off unless `TERMINAL_BROWSER_NO_TELEMETRY` or `DO_NOT_TRACK` is set.
   It also points `XDG_RUNTIME_DIR` at the app's cache directory, so every terminal reaches the same
   browser, and unsets `DISPLAY` and `WAYLAND_DISPLAY`, so Chromium always takes the headless ozone
-  platform. A browser with a profile folder of its own (`TERMINAL_BROWSER_APPDATA`) keeps the
-  `XDG_RUNTIME_DIR` it was given, or uses that folder, and so stays apart from the user's.
+  platform. A browser with a profile folder of its own (`TERMINAL_BROWSER_APPDATA`) gets that
+  folder instead, and so stays apart from the user's.
 
 **kitten**
 

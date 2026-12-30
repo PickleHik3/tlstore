@@ -45,9 +45,9 @@
 set -euo pipefail
 
 TB_UPSTREAM=v0.19.0                 # the upstream release the fork's tl branch is built on
-TB_VERSION=$TB_UPSTREAM+8f44590     # ... plus the fork's commit
+TB_VERSION=$TB_UPSTREAM+024db17     # ... plus the fork's commit
 TB_URL="https://github.com/PickleHik3/terminal-browser.git"
-TB_COMMIT="8f445906fb986cbc4378fd59e674e9d525df83bf"   # tl: upstream dd6204bb (v0.19.0 and what followed it up to --headless and attach; the next commits need a newer Electron than Termux has) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session, patches in one reused file, recordings in Termux's own temporary folder, a failed browser start repeated (CLI and daemon stamp the same binary)
+TB_COMMIT="024db174ce9fef9a3feddacb87d4df2a5d512235"   # tl: upstream dd6204bb (v0.19.0 and what followed it up to --headless and attach; the next commits need a newer Electron than Termux has) + Android, the launcher as a terminal, site mode, touch, daemon stamp fix, EPERM/EACCES is alive, the launcher recognised by its XTVERSION (patches only on its Fast engine), no browser import without its addon, page focus back on pane focus, text fields raise the launcher keyboard, ssh pacing, pages drawn at the size Chromium paints them, start-up answers waited for in the launcher, pop-ups that fit the pane, 256 MB of web cache a session, patches in one reused file, recordings in Termux's own temporary folder, a failed browser start repeated (CLI and daemon stamp the same binary)
 TB_PNPM=10.13.1
 AB_VERSION=v0.38.1
 AB_URL="https://github.com/vercel-labs/agent-browser.git"
@@ -330,20 +330,19 @@ if [ -z "${PULSE_SERVER:-}" ] && command -v pulseaudio >/dev/null 2>&1; then
 fi
 
 # Every terminal has to reach the same browser, and the CLI finds it by a socket under
-# $XDG_RUNTIME_DIR, which only some set (termux-x11 setups do). So it is always the app's own cache
-# directory (/data/data/<package>/cache), or $PREFIX/tmp if that cannot be written.
+# $XDG_RUNTIME_DIR, which is not the same everywhere: the launcher and termux-x11 setups give $TMPDIR,
+# a program started another way has none. So it is always the app's own cache directory
+# (/data/data/<package>/cache), or $PREFIX/tmp if that cannot be written.
 #
-# A browser with a profile folder of its own ($TERMINAL_BROWSER_APPDATA) is a separate one: it keeps
-# the $XDG_RUNTIME_DIR it was given, or uses that folder. With the shared directory, which a program
-# started from the browser inherits, it would reach the user's browser, and their sign-ins.
-SHARED_RUNTIME="${PREFIX%/files/usr}/cache"
-if [ ! -d "$SHARED_RUNTIME" ] || [ ! -w "$SHARED_RUNTIME" ]; then
-  SHARED_RUNTIME="$PREFIX/tmp"
-fi
-if [ -z "${TERMINAL_BROWSER_APPDATA:-}" ]; then
-  XDG_RUNTIME_DIR="$SHARED_RUNTIME"
-elif [ "${XDG_RUNTIME_DIR:-$SHARED_RUNTIME}" = "$SHARED_RUNTIME" ]; then
+# A browser with a profile folder of its own ($TERMINAL_BROWSER_APPDATA) is a separate one, and is
+# found by that folder. In a shared directory it would reach the user's browser, and their sign-ins.
+if [ -n "${TERMINAL_BROWSER_APPDATA:-}" ]; then
   XDG_RUNTIME_DIR="$TERMINAL_BROWSER_APPDATA"
+else
+  XDG_RUNTIME_DIR="${PREFIX%/files/usr}/cache"
+  if [ ! -d "$XDG_RUNTIME_DIR" ] || [ ! -w "$XDG_RUNTIME_DIR" ]; then
+    XDG_RUNTIME_DIR="$PREFIX/tmp"
+  fi
 fi
 export XDG_RUNTIME_DIR
 

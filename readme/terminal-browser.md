@@ -55,12 +55,12 @@ An agent that only needs a page for itself can open it with no pane at all, and 
 into one when a site wants you to sign in or prove you are human:
 
 ```sh
-terminal-browser --headless localhost:3000
-terminal-browser attach
+terminal-browser --headless localhost:3000   # prints its id, such as 24408-1
+terminal-browser attach 24408-1
 ```
 
 Quit it there and the page carries on in the background. It closes after 30 minutes without use, or
-with `terminal-browser close` and its id, which `terminal-browser ls --all` shows.
+with `terminal-browser close` and its id. `terminal-browser ls --all` shows the ids.
 
 ## Mobile or desktop sites
 
