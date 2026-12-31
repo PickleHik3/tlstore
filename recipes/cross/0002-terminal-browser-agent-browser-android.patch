@@ -1,22 +1,101 @@
-diff --git a/cli/src/native/cdp/chrome.rs b/cli/src/native/cdp/chrome.rs
---- a/cli/src/native/cdp/chrome.rs
-+++ b/cli/src/native/cdp/chrome.rs
-@@ -1726,6 +1726,11 @@ fn build_playwright_binary_path(chromium_dir: &Path) -> PathBuf {
-     chromium_dir.join("chrome-win/chrome.exe")
- }
-
-+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-+fn build_playwright_binary_path(chromium_dir: &Path) -> PathBuf {
-+    chromium_dir.join("chrome")
-+}
-+
- fn expand_tilde(path: &str) -> String {
-     if let Some(rest) = path.strip_prefix('~') {
-         if let Some(home) = dirs::home_dir() {
+diff --git a/cli/src/native/a11y/mod.rs b/cli/src/native/a11y/mod.rs
+--- a/cli/src/native/a11y/mod.rs
++++ b/cli/src/native/a11y/mod.rs
+@@ -11,7 +11,7 @@ use serde::Serialize;
+ use serde_json::{json, Value};
+ use std::collections::{HashMap, HashSet};
+ 
+-use super::cdp::client::CdpClient;
++use super::cdp::client::{CdpClient, FRAME_ANSWER};
+ use super::cdp::types::{EvaluateResult, RemoteObject};
+ 
+ /// Unmodified axe-core build, injected via `Runtime.evaluate` (which is
+@@ -485,11 +485,17 @@ async fn collect_frame_sessions(
+     let mut session_entries: Vec<_> = iframe_sessions.values().collect();
+     session_entries.sort_unstable();
+     session_entries.dedup();
+-    for session_id in session_entries {
+-        let Some(tree) = client
+-            .send_command_no_params("Page.getFrameTree", Some(session_id))
+-            .await
++    let trees = futures_util::future::join_all(session_entries.iter().map(|session_id| {
++        tokio::time::timeout(
++            FRAME_ANSWER,
++            client.send_command_no_params("Page.getFrameTree", Some(session_id)),
++        )
++    }))
++    .await;
++    for (session_id, tree) in session_entries.into_iter().zip(trees) {
++        let Some(tree) = tree
+             .ok()
++            .and_then(Result::ok)
+             .and_then(|result| result.get("frameTree").cloned())
+         else {
+             continue;
+@@ -584,11 +590,19 @@ async fn collect_isolated_frame_contexts(
+     // JavaScript globals.
+     let top_context = create_isolated_frame_context(client, top_target, AUDIT_WORLD_NAME).await?;
+     let mut contexts = HashMap::from([(top_frame_id.to_string(), top_context)]);
+-    for target in frame_targets {
+-        if target.frame_id == top_frame_id {
+-            continue;
+-        }
+-        if let Ok(context) = create_isolated_frame_context(client, target, AUDIT_WORLD_NAME).await {
++    let children: Vec<_> = frame_targets
++        .iter()
++        .filter(|target| target.frame_id != top_frame_id)
++        .collect();
++    let worlds = futures_util::future::join_all(children.iter().map(|target| {
++        tokio::time::timeout(
++            FRAME_ANSWER,
++            create_isolated_frame_context(client, target, AUDIT_WORLD_NAME),
++        )
++    }))
++    .await;
++    for (target, world) in children.into_iter().zip(worlds) {
++        if let Ok(Ok(context)) = world {
+             contexts.insert(target.frame_id.clone(), context);
+         }
+     }
 diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
 --- a/cli/src/native/actions.rs
 +++ b/cli/src/native/actions.rs
-@@ -1764,6 +1764,18 @@ impl DaemonState {
+@@ -1253,6 +1253,11 @@ impl DaemonState {
+             let controls_active = filter.is_some() || has_proxy_creds;
+             let setup_result = if let Some(ref mgr) = self.browser {
+                 async {
++                    // A frame whose process is stopped by a dialog of another page answers only
++                    // once that is closed. What is sent before the resume runs before it.
++                    if !controls_active {
++                        return mgr.prepare_frame_no_wait(iframe_sid).await;
++                    }
+                     mgr.prepare_domains_pub(iframe_sid).await?;
+                     let _ = mgr
+                         .client
+@@ -1262,15 +1267,13 @@ impl DaemonState {
+                         .client
+                         .send_command_no_params("Accessibility.enable", Some(iframe_sid.as_str()))
+                         .await;
+-                    if controls_active {
+-                        install_network_controls_for_session(
+-                            &mgr.client,
+-                            iframe_sid,
+-                            filter.as_ref(),
+-                            has_proxy_creds,
+-                        )
+-                        .await?;
+-                    }
++                    install_network_controls_for_session(
++                        &mgr.client,
++                        iframe_sid,
++                        filter.as_ref(),
++                        has_proxy_creds,
++                    )
++                    .await?;
+                     mgr.resume_if_waiting_pub(iframe_sid).await
+                 }
+                 .await
+@@ -1764,6 +1767,18 @@ impl DaemonState {
                          _ => {}
                      }
  
@@ -35,3 +114,281 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                      let session_matches = if let Some(ref browser) = self.browser {
                          event.session_id.as_deref() == browser.active_session_id().ok()
                      } else {
+@@ -11103,11 +11118,12 @@ async fn handle_har_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
+         )
+         .await?;
+     // Also enable Network on cross-origin iframe sessions so their
+-    // requests are captured in the HAR output.
++    // requests are captured in the HAR output. Without waiting: a dialog in
++    // another page can stop a frame.
+     for iframe_sid in &state.active_iframe_sessions {
+         let _ = mgr
+             .client
+-            .send_command(
++            .send_command_no_wait(
+                 "Network.enable",
+                 Some(network_enable_params.clone()),
+                 Some(iframe_sid.as_str()),
+diff --git a/cli/src/native/browser.rs b/cli/src/native/browser.rs
+--- a/cli/src/native/browser.rs
++++ b/cli/src/native/browser.rs
+@@ -809,6 +809,34 @@ impl BrowserManager {
+         self.prepare_domains(session_id).await
+     }
+ 
++    /// What `prepare_domains` and the resume do, for a frame, without waiting for its answers.
++    pub async fn prepare_frame_no_wait(&self, session_id: &str) -> Result<(), String> {
++        for method in [
++            "Page.enable",
++            "Runtime.enable",
++            "Network.enable",
++            "WebMCP.enable",
++            "DOM.enable",
++            "Accessibility.enable",
++        ] {
++            self.client
++                .send_command_no_wait(method, None, Some(session_id))
++                .await?;
++        }
++        self.client
++            .send_command_no_wait(
++                "Target.setAutoAttach",
++                Some(json!({
++                    "autoAttach": true,
++                    "waitForDebuggerOnStart": true,
++                    "flatten": true
++                })),
++                Some(session_id),
++            )
++            .await?;
++        self.resume_if_waiting(session_id).await
++    }
++
+     pub async fn resume_if_waiting_pub(&self, session_id: &str) -> Result<(), String> {
+         self.resume_if_waiting(session_id).await
+     }
+diff --git a/cli/src/native/cdp/chrome.rs b/cli/src/native/cdp/chrome.rs
+--- a/cli/src/native/cdp/chrome.rs
++++ b/cli/src/native/cdp/chrome.rs
+@@ -1727,6 +1727,11 @@ fn build_playwright_binary_path(chromium_dir: &Path) -> PathBuf {
+     chromium_dir.join("chrome-win/chrome.exe")
+ }
+ 
++#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
++fn build_playwright_binary_path(chromium_dir: &Path) -> PathBuf {
++    chromium_dir.join("chrome")
++}
++
+ fn expand_tilde(path: &str) -> String {
+     if let Some(rest) = path.strip_prefix('~') {
+         if let Some(home) = dirs::home_dir() {
+diff --git a/cli/src/native/cdp/client.rs b/cli/src/native/cdp/client.rs
+--- a/cli/src/native/cdp/client.rs
++++ b/cli/src/native/cdp/client.rs
+@@ -149,6 +149,10 @@ fn extract_command_id(msg: &str) -> Option<u64> {
+     envelope.id.filter(|id| *id > 0)
+ }
+ 
++/// How long a frame with a process of its own may take to answer: a dialog in another page of
++/// its site can stop that process while the frame's own page runs on.
++pub const FRAME_ANSWER: std::time::Duration = std::time::Duration::from_secs(3);
++
+ pub struct CdpClient {
+     ws_tx: WsTx,
+     socket: socket2::Socket,
+diff --git a/cli/src/native/recording.rs b/cli/src/native/recording.rs
+--- a/cli/src/native/recording.rs
++++ b/cli/src/native/recording.rs
+@@ -8,7 +8,7 @@ use std::time::Duration;
+ use tokio::io::AsyncWriteExt;
+ use tokio::sync::{mpsc, oneshot};
+ 
+-use super::cdp::client::CdpClient;
++use super::cdp::client::{CdpClient, FRAME_ANSWER};
+ use super::cdp::types::{AttachToTargetParams, AttachToTargetResult};
+ 
+ /// Capture rate used when the caller does not ask for one. 30 fps reads as
+@@ -256,8 +256,11 @@ pub async fn ensure_cursor_overlays(
+     let mut installed = overlays.lock().await;
+     for session in sessions {
+         if !installed.contains_key(session) {
+-            let overlay = CursorOverlay::install(client, session).await?;
+-            installed.insert(session.clone(), overlay);
++            // A frame that does not answer goes without the cursor, the recording goes on.
++            let install = CursorOverlay::install(client, session);
++            if let Ok(overlay) = tokio::time::timeout(FRAME_ANSWER, install).await {
++                installed.insert(session.clone(), overlay?);
++            }
+         }
+     }
+     Ok(())
+diff --git a/cli/src/native/snapshot.rs b/cli/src/native/snapshot.rs
+--- a/cli/src/native/snapshot.rs
++++ b/cli/src/native/snapshot.rs
+@@ -2,12 +2,15 @@ use std::collections::HashMap;
+ 
+ use serde_json::Value;
+ 
+-use super::cdp::client::CdpClient;
++use super::cdp::client::{CdpClient, FRAME_ANSWER};
+ use super::cdp::types::{
+     AXNode, AXProperty, AXValue, EvaluateParams, EvaluateResult, GetFullAXTreeResult,
+ };
+ use super::element::{resolve_ax_session, RefMap};
+ 
++const SILENT_FRAME: &str =
++    "(this frame does not answer: it is busy, or a dialog in another page stops it)";
++
+ #[cfg(test)]
+ mod document_identity_regressions {
+     use super::*;
+@@ -15,6 +18,83 @@ mod document_identity_regressions {
+     use serde_json::json;
+     use std::sync::{Arc, Mutex};
+ 
++    #[tokio::test]
++    async fn a_frame_that_does_not_answer_is_said_and_passed_by() {
++        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let url = format!("ws://{}", listener.local_addr().unwrap());
++        let server = tokio::spawn(async move {
++            let (stream, _) = listener.accept().await.unwrap();
++            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
++            while let Some(Ok(message)) = ws.next().await {
++                let Ok(text) = message.to_text() else {
++                    continue;
++                };
++                let request: Value = serde_json::from_str(text).unwrap();
++                if request["sessionId"]
++                    .as_str()
++                    .is_some_and(|id| id.starts_with("child-session"))
++                {
++                    continue;
++                }
++                let result = match request["method"].as_str().unwrap() {
++                    "Page.getFrameTree" => {
++                        json!({"frameTree": {"frame": {"id": "top", "loaderId": "1"}}})
++                    }
++                    "DOM.describeNode" => {
++                        json!({"node": {"frameId": match request["params"]["backendNodeId"].as_i64() {
++                            Some(42) => "child",
++                            _ => "child-2",
++                        }}})
++                    }
++                    "Accessibility.getFullAXTree" => json!({"nodes": [
++                        {"nodeId": "1", "role": {"type": "role", "value": "RootWebArea"},
++                         "name": {"type": "string", "value": "page"}, "childIds": ["2", "3", "4"]},
++                        {"nodeId": "2", "parentId": "1", "role": {"type": "role", "value": "Iframe"},
++                         "name": {"type": "string", "value": "ad"}, "backendDOMNodeId": 42},
++                        {"nodeId": "3", "parentId": "1", "role": {"type": "role", "value": "button"},
++                         "name": {"type": "string", "value": "Buy"}, "backendDOMNodeId": 43},
++                        {"nodeId": "4", "parentId": "1", "role": {"type": "role", "value": "Iframe"},
++                         "name": {"type": "string", "value": "ad"}, "backendDOMNodeId": 44}
++                    ]}),
++                    "Runtime.evaluate" => json!({"result": {"type": "object", "value": []}}),
++                    _ => json!({}),
++                };
++                ws.send(tokio_tungstenite::tungstenite::Message::Text(
++                    json!({"id": request["id"], "result": result}).to_string(),
++                ))
++                .await
++                .unwrap();
++            }
++        });
++        let client = CdpClient::connect(&url).await.unwrap();
++        for compact in [false, true] {
++            let options = SnapshotOptions {
++                compact,
++                ..Default::default()
++            };
++            let text = tokio::time::timeout(
++                FRAME_ANSWER + FRAME_ANSWER / 2,
++                take_snapshot(
++                    &client,
++                    "parent-session",
++                    &options,
++                    &mut RefMap::new(),
++                    None,
++                    &HashMap::from([
++                        ("child".into(), "child-session".into()),
++                        ("child-2".into(), "child-session-2".into()),
++                    ]),
++                ),
++            )
++            .await
++            .expect("the snapshot waited for each frame")
++            .unwrap();
++            assert_eq!(text.matches(SILENT_FRAME).count(), 2, "{text}");
++            assert!(text.contains("Buy"), "{text}");
++        }
++        server.abort();
++    }
++
+     async fn observe_documents(documents: &[Option<&str>], sessions: &[&str]) -> Vec<String> {
+         let document = Arc::new(Mutex::new(None::<String>));
+         let server_document = document.clone();
+@@ -639,6 +719,7 @@ pub async fn take_snapshot(
+     // unbounded depth; nested iframes within iframes are not expanded.
+     if frame_id.is_none() {
+         let mut iframe_snapshots: Vec<(String, String)> = Vec::new(); // (ref_id, child_snapshot)
++        let mut children: Vec<(&str, String)> = Vec::new(); // (ref_id, child_frame_id)
+         for node in tree_nodes.iter() {
+             if node.role != "Iframe" || !node.has_ref {
+                 continue;
+@@ -648,24 +729,40 @@ pub async fn take_snapshot(
+             };
+             let ref_id = node.ref_id.as_deref().unwrap_or("");
+             if let Ok(child_fid) = resolve_iframe_frame_id(client, session_id, bid).await {
+-                // Snapshot the child frame; errors are silently ignored
+-                // (e.g. cross-origin iframes)
+-                if let Ok(child_text) = Box::pin(take_snapshot(
+-                    client,
+-                    session_id,
+-                    options,
+-                    ref_map,
+-                    Some(&child_fid),
+-                    iframe_sessions,
+-                ))
+-                .await
++                children.push((ref_id, child_fid));
++            }
++        }
++        // All at once, so a page full of silent frames waits only one time.
++        let silent = futures_util::future::join_all(children.iter().map(|(_, child_fid)| async {
++            let Some(child_session) = iframe_sessions.get(child_fid) else {
++                return false;
++            };
++            let probe = client.send_command_no_params("Page.getFrameTree", Some(child_session));
++            tokio::time::timeout(FRAME_ANSWER, probe).await.is_err()
++        }))
++        .await;
++        for ((ref_id, child_fid), silent) in children.into_iter().zip(silent) {
++            if silent {
++                iframe_snapshots.push((ref_id.to_string(), SILENT_FRAME.to_string()));
++                continue;
++            }
++            // Snapshot the child frame; errors are silently ignored
++            // (e.g. cross-origin iframes)
++            if let Ok(child_text) = Box::pin(take_snapshot(
++                client,
++                session_id,
++                options,
++                ref_map,
++                Some(&child_fid),
++                iframe_sessions,
++            ))
++            .await
++            {
++                if !child_text.is_empty()
++                    && child_text != "(empty page)"
++                    && child_text != "(no interactive elements)"
+                 {
+-                    if !child_text.is_empty()
+-                        && child_text != "(empty page)"
+-                        && child_text != "(no interactive elements)"
+-                    {
+-                        iframe_snapshots.push((ref_id.to_string(), child_text));
+-                    }
++                    iframe_snapshots.push((ref_id.to_string(), child_text));
+                 }
+             }
+         }
