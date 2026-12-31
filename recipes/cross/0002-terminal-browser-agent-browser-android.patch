@@ -60,19 +60,23 @@ diff --git a/cli/src/native/a11y/mod.rs b/cli/src/native/a11y/mod.rs
 diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
 --- a/cli/src/native/actions.rs
 +++ b/cli/src/native/actions.rs
-@@ -1253,6 +1253,11 @@ impl DaemonState {
+@@ -1253,6 +1253,15 @@ impl DaemonState {
              let controls_active = filter.is_some() || has_proxy_creds;
              let setup_result = if let Some(ref mgr) = self.browser {
                  async {
-+                    // A frame whose process is stopped by a dialog of another page answers only
-+                    // once that is closed. What is sent before the resume runs before it.
 +                    if !controls_active {
-+                        return mgr.prepare_frame_no_wait(iframe_sid).await;
++                        mgr.prepare_domains_no_wait(iframe_sid).await?;
++                        for method in ["DOM.enable", "Accessibility.enable"] {
++                            mgr.client
++                                .send_command_no_wait(method, None, Some(iframe_sid.as_str()))
++                                .await?;
++                        }
++                        return mgr.resume_if_waiting_pub(iframe_sid).await;
 +                    }
                      mgr.prepare_domains_pub(iframe_sid).await?;
                      let _ = mgr
                          .client
-@@ -1262,15 +1267,13 @@ impl DaemonState {
+@@ -1262,15 +1271,13 @@ impl DaemonState {
                          .client
                          .send_command_no_params("Accessibility.enable", Some(iframe_sid.as_str()))
                          .await;
@@ -95,7 +99,33 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                      mgr.resume_if_waiting_pub(iframe_sid).await
                  }
                  .await
-@@ -1764,6 +1767,18 @@ impl DaemonState {
+@@ -1296,8 +1303,10 @@ impl DaemonState {
+             let controls_active = filter.is_some() || has_proxy_creds;
+             let setup_result = if let Some(ref mut mgr) = self.browser {
+                 async {
+-                    mgr.prepare_domains_pub(page_sid).await?;
+-                    if controls_active {
++                    if !controls_active {
++                        mgr.prepare_domains_no_wait(page_sid).await?;
++                    } else {
++                        mgr.prepare_domains_pub(page_sid).await?;
+                         install_network_controls_for_session(
+                             &mgr.client,
+                             page_sid,
+@@ -1433,8 +1442,10 @@ impl DaemonState {
+                             None,
+                         )
+                         .await?;
+-                    mgr.prepare_domains_pub(&attach.session_id).await?;
+-                    if controls_active {
++                    if !controls_active {
++                        mgr.prepare_domains_no_wait(&attach.session_id).await?;
++                    } else {
++                        mgr.prepare_domains_pub(&attach.session_id).await?;
+                         install_network_controls_for_session(
+                             &mgr.client,
+                             &attach.session_id,
+@@ -1764,6 +1775,18 @@ impl DaemonState {
                          _ => {}
                      }
  
@@ -114,7 +144,16 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                      let session_matches = if let Some(ref browser) = self.browser {
                          event.session_id.as_deref() == browser.active_session_id().ok()
                      } else {
-@@ -11103,11 +11118,12 @@ async fn handle_har_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
+@@ -2165,6 +2188,8 @@ impl DaemonState {
+         if !attached_page_target_ids.is_empty() {
+             new_targets.retain(|te| !attached_page_target_ids.contains(&te.target_info.target_id));
+         }
++        // Registering it now would leave a closed page among the tabs for good.
++        attached_page_sessions.retain(|(target, _)| !destroyed_targets.contains(&target.target_id));
+ 
+         DrainedEvents {
+             pending_acks,
+@@ -11103,11 +11128,12 @@ async fn handle_har_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
          )
          .await?;
      // Also enable Network on cross-origin iframe sessions so their
@@ -129,22 +168,58 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                  "Network.enable",
                  Some(network_enable_params.clone()),
                  Some(iframe_sid.as_str()),
+@@ -14272,6 +14298,36 @@ mod tests {
+         assert!(state.restore_saved_path.is_none());
+     }
+ 
++    #[test]
++    fn a_page_that_opened_and_closed_between_two_drains_is_not_a_tab() {
++        let (tx, rx) = broadcast::channel(16);
++        let mut state = DaemonState::new();
++        state.event_rx = Some(rx);
++        let attached = |target: &str| CdpEvent {
++            method: "Target.attachedToTarget".to_string(),
++            params: json!({
++                "sessionId": format!("session-{target}"),
++                "targetInfo": {"targetId": target, "type": "page", "title": "", "url": "http://localhost/", "attached": true},
++                "waitingForDebugger": false
++            }),
++            session_id: None,
++        };
++        let _ = tx.send(attached("closed"));
++        let _ = tx.send(attached("open"));
++        let _ = tx.send(CdpEvent {
++            method: "Target.targetDestroyed".to_string(),
++            params: json!({"targetId": "closed"}),
++            session_id: None,
++        });
++        let drained = state.drain_cdp_events();
++        let pages: Vec<_> = drained
++            .attached_page_sessions
++            .iter()
++            .map(|(page, _)| page.target_id.as_str())
++            .collect();
++        assert_eq!(pages, ["open"]);
++    }
++
+     #[test]
+     fn test_explicit_state_load_without_restore_keeps_restore_unconfigured() {
+         let mut state = DaemonState::new();
 diff --git a/cli/src/native/browser.rs b/cli/src/native/browser.rs
 --- a/cli/src/native/browser.rs
 +++ b/cli/src/native/browser.rs
-@@ -809,6 +809,34 @@ impl BrowserManager {
+@@ -809,6 +809,32 @@ impl BrowserManager {
          self.prepare_domains(session_id).await
      }
  
-+    /// What `prepare_domains` and the resume do, for a frame, without waiting for its answers.
-+    pub async fn prepare_frame_no_wait(&self, session_id: &str) -> Result<(), String> {
++    /// `prepare_domains` for a page or frame the browser announced, without waiting for its
++    /// answers: a dialog can stop its process. Later commands to it queue up behind these.
++    pub async fn prepare_domains_no_wait(&self, session_id: &str) -> Result<(), String> {
 +        for method in [
 +            "Page.enable",
 +            "Runtime.enable",
 +            "Network.enable",
 +            "WebMCP.enable",
-+            "DOM.enable",
-+            "Accessibility.enable",
 +        ] {
 +            self.client
 +                .send_command_no_wait(method, None, Some(session_id))
@@ -160,13 +235,102 @@ diff --git a/cli/src/native/browser.rs b/cli/src/native/browser.rs
 +                })),
 +                Some(session_id),
 +            )
-+            .await?;
-+        self.resume_if_waiting(session_id).await
++            .await
 +    }
 +
      pub async fn resume_if_waiting_pub(&self, session_id: &str) -> Result<(), String> {
          self.resume_if_waiting(session_id).await
      }
+@@ -1134,9 +1160,14 @@ impl BrowserManager {
+         // Only wait for lifecycle events if Chrome created a new loader (full navigation).
+         // If loader_id is None, it was a same-document navigation (e.g., hash routing)
+         // which does not fire Page.loadEventFired or Page.domContentEventFired.
+-        if nav_result.loader_id.is_some() && wait_until != WaitUntil::None {
+-            self.wait_for_lifecycle(wait_until, &session_id, &mut lifecycle_rx)
+-                .await?;
++        if nav_result.loader_id.is_some() {
++            if wait_until == WaitUntil::Load {
++                let limit = Duration::from_millis(self.default_timeout_ms);
++                wait_for_opened_page(&session_id, &mut lifecycle_rx, limit).await?;
++            } else {
++                self.wait_for_lifecycle(wait_until, &session_id, &mut lifecycle_rx)
++                    .await?;
++            }
+         }
+ 
+         let page_url = self.get_url().await.unwrap_or_else(|_| url.to_string());
+@@ -2221,6 +2252,42 @@ impl BrowserManager {
+     }
+ }
+ 
++/// How long an opened page may go on loading once its own document is there.
++const LOAD_GRACE: Duration = Duration::from_secs(5);
++
++/// Waits for the load event of a page that was just opened. One picture or frame that never
++/// answers holds that event up for good, so after DOMContentLoaded it gets only `LOAD_GRACE`.
++async fn wait_for_opened_page(
++    session_id: &str,
++    rx: &mut broadcast::Receiver<CdpEvent>,
++    limit: Duration,
++) -> Result<(), String> {
++    let mut deadline = tokio::time::Instant::now() + limit;
++    let mut opened = false;
++    loop {
++        let event = match tokio::time::timeout_at(deadline, rx.recv()).await {
++            Ok(Ok(event)) => event,
++            Ok(Err(broadcast::error::RecvError::Lagged(_))) => continue,
++            Ok(Err(broadcast::error::RecvError::Closed)) => {
++                return Err("Event stream closed".to_string())
++            }
++            Err(_) if opened => return Ok(()),
++            Err(_) => return Err("Timeout waiting for Page.loadEventFired".to_string()),
++        };
++        if event.session_id.as_deref() != Some(session_id) {
++            continue;
++        }
++        match event.method.as_str() {
++            "Page.loadEventFired" => return Ok(()),
++            "Page.domContentEventFired" if !opened => {
++                opened = true;
++                deadline = deadline.min(tokio::time::Instant::now() + LOAD_GRACE);
++            }
++            _ => {}
++        }
++    }
++}
++
+ /// Core network-idle polling loop, extracted so it can be unit-tested without a
+ /// full `BrowserManager` / CDP connection.
+ ///
+@@ -2898,6 +2965,28 @@ mod tests {
+         }
+     }
+ 
++    /// A picture or frame that never answers holds up the load event, not the page.
++    #[tokio::test]
++    async fn an_opened_page_does_not_wait_for_a_load_event_that_never_comes() {
++        let (tx, mut rx) = broadcast::channel::<CdpEvent>(16);
++        let limit = LOAD_GRACE * 2;
++        let _ = tx.send(cdp_event("Page.domContentEventFired", "other", json!({})));
++        let _ = tx.send(cdp_event("Page.domContentEventFired", "s1", json!({})));
++        let start = tokio::time::Instant::now();
++        assert!(wait_for_opened_page("s1", &mut rx, limit).await.is_ok());
++        assert!(start.elapsed() >= LOAD_GRACE && start.elapsed() < limit);
++
++        let _ = tx.send(cdp_event("Page.domContentEventFired", "s1", json!({})));
++        let _ = tx.send(cdp_event("Page.loadEventFired", "s1", json!({})));
++        let start = tokio::time::Instant::now();
++        assert!(wait_for_opened_page("s1", &mut rx, limit).await.is_ok());
++        assert!(start.elapsed() < Duration::from_secs(1));
++
++        let _ = tx.send(cdp_event("Page.domContentEventFired", "other", json!({})));
++        let short = Duration::from_millis(200);
++        assert!(wait_for_opened_page("s1", &mut rx, short).await.is_err());
++    }
++
+     /// Regression test for #846: when no network events arrive at all (e.g.
+     /// page fully served from cache), poll_network_idle must NOT return
+     /// instantly.  It should observe at least 500 ms of idle before resolving.
 diff --git a/cli/src/native/cdp/chrome.rs b/cli/src/native/cdp/chrome.rs
 --- a/cli/src/native/cdp/chrome.rs
 +++ b/cli/src/native/cdp/chrome.rs
