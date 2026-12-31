@@ -266,7 +266,9 @@ Device-verified 2026-08-16 on Pong (A065, Android 16), running inside the launch
   `snapshot` took a minute there, `a11y`, `network har start` and `record start --cursor` longer.
   Now `snapshot` says which frame does not answer. A page that opens elsewhere and asks at once held up
   the running command by a minute; it is no longer waited for either. `goto` reports a page as opened
-  5 s after DOMContentLoaded; it failed after 25 s when one picture or frame never came.
+  5 s after DOMContentLoaded; it failed after 25 s when one picture or frame never came. When a server
+  does not answer for 30 s after a `goto` or a click, the page change is stopped and the error says so;
+  before, every later command waited 30 s as well. A form sent with POST is not stopped.
 - Both Rust builds use the stable toolchain, not the 1.93.1 `pixel/engine/rust-toolchain.toml`
   names.
 - `terminal-browser upgrade` is refused by the launcher script (it would install upstream's glibc

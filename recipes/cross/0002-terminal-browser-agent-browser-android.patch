@@ -60,7 +60,90 @@ diff --git a/cli/src/native/a11y/mod.rs b/cli/src/native/a11y/mod.rs
 diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
 --- a/cli/src/native/actions.rs
 +++ b/cli/src/native/actions.rs
-@@ -1253,6 +1253,15 @@ impl DaemonState {
+@@ -196,6 +196,39 @@ pub enum BackendType {
+     WebDriver,
+ }
+ 
++/// A page change that still waits for the server's first answer.
++#[derive(Debug, Clone)]
++pub struct PendingNavigation {
++    url: String,
++    sends_form: bool,
++}
++
++fn track_navigation(pending: &mut HashMap<String, PendingNavigation>, event: &CdpEvent) {
++    let text = |key: &str| event.params.get(key).and_then(Value::as_str);
++    match event.method.as_str() {
++        "Page.frameRequestedNavigation" | "Page.frameStartedNavigating" => {
++            let (Some(frame_id), Some(url)) = (text("frameId"), text("url")) else {
++                return;
++            };
++            let sends_form = text("reason") == Some("formSubmissionPost")
++                || (event.method == "Page.frameStartedNavigating"
++                    && pending
++                        .get(frame_id)
++                        .is_some_and(|before| before.sends_form && before.url == url));
++            let url = url.to_string();
++            pending.insert(frame_id.to_string(), PendingNavigation { url, sends_form });
++        }
++        "Page.frameStoppedLoading" | "Page.frameDetached" => {
++            pending.remove(text("frameId").unwrap_or_default());
++        }
++        "Page.frameNavigated" => {
++            let frame_id = event.params.pointer("/frame/id").and_then(Value::as_str);
++            pending.remove(frame_id.unwrap_or_default());
++        }
++        _ => {}
++    }
++}
++
+ #[derive(Debug, Clone, Default)]
+ pub struct PendingDialog {
+     pub dialog_type: String,
+@@ -616,6 +649,8 @@ pub struct DaemonState {
+     pub input_mode: String,
+     /// Tracks the currently open JavaScript dialog (alert/confirm/prompt), if any.
+     pub pending_dialog: Option<PendingDialog>,
++    /// By frame ID, which for a page is its target ID.
++    pending_navigations: HashMap<String, PendingNavigation>,
+     /// A mouse button left logically down because a dialog opened between
+     /// mousePressed and mouseReleased; released when the dialog is resolved.
+     pub pending_pointer_release: Option<super::interaction::PendingRelease>,
+@@ -744,6 +779,7 @@ impl DaemonState {
+             mouse_state: MouseState::default(),
+             input_mode: "instant".to_string(),
+             pending_dialog: None,
++            pending_navigations: HashMap::new(),
+             pending_pointer_release: None,
+             auto_dialog: !matches!(
+                 env::var("AGENT_BROWSER_NO_AUTO_DIALOG").as_deref(),
+@@ -1198,6 +1234,25 @@ impl DaemonState {
+         self.apply_drained_events(drained).await
+     }
+ 
++    /// Chrome holds back most commands to a page that waits for a server's first answer, so once
++    /// one has timed out the wait is ended. A sent form goes on: stopped, it might be sent twice.
++    async fn stop_unanswered_navigation(&mut self) -> Option<String> {
++        let browser = self.browser.as_ref()?;
++        let navigation = self
++            .pending_navigations
++            .get(browser.active_target_id().ok()?)
++            .filter(|navigation| !navigation.sends_form)?;
++        browser
++            .client
++            .send_command_no_params("Page.stopLoading", browser.active_session_id().ok())
++            .await
++            .ok()?;
++        Some(format!(
++            "{} did not answer, so opening it was stopped. The page from before is still open.",
++            navigation.url
++        ))
++    }
++
+     async fn refresh_active_iframe_sessions(&mut self) {
+         let Some(ref browser) = self.browser else {
+             self.active_iframe_sessions.clear();
+@@ -1253,6 +1308,15 @@ impl DaemonState {
              let controls_active = filter.is_some() || has_proxy_creds;
              let setup_result = if let Some(ref mgr) = self.browser {
                  async {
@@ -76,7 +159,7 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                      mgr.prepare_domains_pub(iframe_sid).await?;
                      let _ = mgr
                          .client
-@@ -1262,15 +1271,13 @@ impl DaemonState {
+@@ -1262,15 +1326,13 @@ impl DaemonState {
                          .client
                          .send_command_no_params("Accessibility.enable", Some(iframe_sid.as_str()))
                          .await;
@@ -99,7 +182,7 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                      mgr.resume_if_waiting_pub(iframe_sid).await
                  }
                  .await
-@@ -1296,8 +1303,10 @@ impl DaemonState {
+@@ -1296,8 +1358,10 @@ impl DaemonState {
              let controls_active = filter.is_some() || has_proxy_creds;
              let setup_result = if let Some(ref mut mgr) = self.browser {
                  async {
@@ -112,7 +195,7 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                          install_network_controls_for_session(
                              &mgr.client,
                              page_sid,
-@@ -1433,8 +1442,10 @@ impl DaemonState {
+@@ -1433,8 +1497,10 @@ impl DaemonState {
                              None,
                          )
                          .await?;
@@ -125,12 +208,14 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                          install_network_controls_for_session(
                              &mgr.client,
                              &attach.session_id,
-@@ -1764,6 +1775,18 @@ impl DaemonState {
+@@ -1764,6 +1830,20 @@ impl DaemonState {
                          _ => {}
                      }
  
 +                    // A dialog can close, answered by someone else, after its tab stopped being
 +                    // the active one.
++                    track_navigation(&mut self.pending_navigations, &event);
++
 +                    if event.method == "Page.javascriptDialogClosed"
 +                        && self
 +                            .pending_dialog
@@ -144,7 +229,7 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                      let session_matches = if let Some(ref browser) = self.browser {
                          event.session_id.as_deref() == browser.active_session_id().ok()
                      } else {
-@@ -2165,6 +2188,8 @@ impl DaemonState {
+@@ -2165,6 +2245,8 @@ impl DaemonState {
          if !attached_page_target_ids.is_empty() {
              new_targets.retain(|te| !attached_page_target_ids.contains(&te.target_info.target_id));
          }
@@ -153,7 +238,27 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
  
          DrainedEvents {
              pending_acks,
-@@ -11103,11 +11128,12 @@ async fn handle_har_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
+@@ -3104,6 +3186,7 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
+         None
+     };
+ 
++    let timed_out = matches!(&result, Err(e) if e.contains("CDP command timed out"));
+     let mut resp = match result {
+         Ok(data) => success_response(&id, data),
+         Err(e) => error_response(&id, &super::browser::to_ai_friendly_error(&e)),
+@@ -3149,6 +3232,11 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
+             lifecycle_relaunched_browser,
+         );
+     }
++    if timed_out {
++        if let Some(error) = state.stop_unanswered_navigation().await {
++            resp["error"] = json!(error);
++        }
++    }
+     attach_webmcp_availability(&mut resp, action, state).await;
+ 
+     // Auto-report pending JavaScript dialog so agents know why commands may hang
+@@ -11103,11 +11191,12 @@ async fn handle_har_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
          )
          .await?;
      // Also enable Network on cross-origin iframe sessions so their
@@ -168,10 +273,37 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                  "Network.enable",
                  Some(network_enable_params.clone()),
                  Some(iframe_sid.as_str()),
-@@ -14272,6 +14298,36 @@ mod tests {
+@@ -14272,6 +14361,63 @@ mod tests {
          assert!(state.restore_saved_path.is_none());
      }
  
++    #[test]
++    fn a_page_change_is_pending_until_the_server_answers_or_it_is_stopped() {
++        let mut pending = HashMap::new();
++        let mut step = |method: &str, params: Value| {
++            let event = CdpEvent {
++                method: method.to_string(),
++                params,
++                session_id: Some("s".to_string()),
++            };
++            track_navigation(&mut pending, &event);
++            pending.get("page").map(|n| (n.url.clone(), n.sends_form))
++        };
++        let started = "Page.frameStartedNavigating";
++        let requested = "Page.frameRequestedNavigation";
++        let a = json!({"frameId": "page", "url": "http://a/"});
++        let form = json!({"frameId": "page", "url": "http://a/", "reason": "formSubmissionPost"});
++
++        assert_eq!(step(started, a.clone()), Some(("http://a/".into(), false)));
++        assert!(step("Page.frameStoppedLoading", json!({"frameId": "frame"})).is_some());
++        assert!(step("Page.frameNavigated", json!({"frame": {"id": "page"}})).is_none());
++        step(requested, form);
++        assert_eq!(step(started, a), Some(("http://a/".into(), true)));
++        let b = json!({"frameId": "page", "url": "http://b/"});
++        assert_eq!(step(started, b), Some(("http://b/".into(), false)));
++        assert!(step("Page.frameStoppedLoading", json!({"frameId": "page"})).is_none());
++    }
++
 +    #[test]
 +    fn a_page_that_opened_and_closed_between_two_drains_is_not_a_tab() {
 +        let (tx, rx) = broadcast::channel(16);
