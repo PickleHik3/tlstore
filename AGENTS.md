@@ -58,6 +58,19 @@ gh workflow run release.yml                 # signs, commits dist/, tags, create
 `scripts/release.sh` never tags or pushes. Never generate or commit a signing key; the key at
 `~/.config/vaj-apt/tlstore-minisign.key` is the maintainer's alone.
 
+## Testing on a device
+
+Always use the HTC (`ad -s htc`, the `android-control` skill) for anything that depends on time or on
+the real hardware: speed, hangs and time limits, a value on an emulator that looks odd, and the last
+test of a binary before its release. It is a real arm64 phone kept free for agents. The emulators are
+x86_64 and their speed changes from hour to hour, so a time measured there proves nothing; use them
+for x86_64 itself and for other Android versions.
+
+- Lease it first (`ad -s htc lease acquire --for MINUTES "what for"`). If someone else has it, wait or
+  ask; do not fall back to an emulator without saying so in the report.
+- Save the package list before you install anything, and leave the phone as you found it.
+- The Pong is the user's own phone, not a test device.
+
 ## Never run in an agent session
 
 - `bash scripts/sign.sh` — needs the developer's passphrase.
