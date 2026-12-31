@@ -10,7 +10,25 @@ diff --git a/cli/src/connection.rs b/cli/src/connection.rs
  use std::net::TcpStream;
  use std::path::PathBuf;
  use std::process::{Command, Stdio};
-@@ -1082,17 +1082,18 @@ fn has_os_error(error: &str, code: u32) -> bool {
+@@ -1011,7 +1011,7 @@ fn connect(session: &str) -> Result<Connection, String> {
+ }
+ 
+ pub fn send_command(cmd: Value, session: &str) -> Result<Response, String> {
+-    // Retry logic for transient errors (EAGAIN/EWOULDBLOCK/connection issues)
++    // Retry logic for transient errors (connection issues)
+     const MAX_RETRIES: u32 = 5;
+     const RETRY_DELAY_MS: u64 = 200;
+ 
+@@ -1043,7 +1043,7 @@ pub fn send_command(cmd: Value, session: &str) -> Result<Response, String> {
+ 
+ /// Check if an error is transient and worth retrying against the SAME daemon.
+ /// Transient errors include:
+-/// - EAGAIN/EWOULDBLOCK (os error 35 on macOS, 11 on Linux)
++/// - EAGAIN/EWOULDBLOCK (os error 35 on macOS, 11 on Linux) while sending
+ /// - EOF errors (daemon closed connection before responding)
+ /// - Connection reset/broken pipe (daemon crashed or restarting)
+ ///
+@@ -1082,17 +1082,17 @@ fn has_os_error(error: &str, code: u32) -> bool {
      error.contains(&format!("(os error {})", code))
  }
  
@@ -21,8 +39,8 @@ diff --git a/cli/src/connection.rs b/cli/src/connection.rs
  /// parse_command stamps with AGENT_BROWSER_DEFAULT_TIMEOUT when no explicit
  /// --timeout is given) get that timeout plus margin, so the daemon can report
 -/// a proper operation timeout instead of the client dying with EAGAIN at 30s
-+/// a proper operation timeout instead of the client dying with EAGAIN at 60s
- /// and the retry loop re-sending the whole long-running command.
+-/// and the retry loop re-sending the whole long-running command.
++/// a proper operation timeout instead of the client giving up at 60s.
  ///
  /// The env var is deliberately NOT consulted here. Reading it would apply a
  /// long wait budget to every command, so a genuinely hung daemon on a simple
@@ -32,7 +50,7 @@ diff --git a/cli/src/connection.rs b/cli/src/connection.rs
  /// the extended budget, and that field is set client-side per invocation,
  /// avoiding the daemon's spawn-time env snapshot drifting from the client.
  fn read_timeout_for(cmd: &Value) -> Duration {
-@@ -1100,9 +1101,12 @@ fn read_timeout_for(cmd: &Value) -> Duration {
+@@ -1100,9 +1100,12 @@ fn read_timeout_for(cmd: &Value) -> Duration {
      if cmd.get("action").and_then(Value::as_str) == Some("mousemove") {
          op_ms = op_ms.max(cmd.get("duration").and_then(Value::as_u64).unwrap_or(0));
      }
@@ -40,13 +58,13 @@ diff --git a/cli/src/connection.rs b/cli/src/connection.rs
 +    Duration::from_millis(op_ms.saturating_add(10_000).max(60_000))
  }
  
-+const NO_ANSWER_ERROR: &str =
++pub const NO_ANSWER_ERROR: &str =
 +    "No answer in time. The command may still be running: look at the page before you repeat it.";
 +
  fn send_command_once(cmd: &Value, session: &str) -> Result<Response, String> {
      let mut stream = connect(session)?;
  
-@@ -1120,7 +1124,11 @@ fn send_command_once(cmd: &Value, session: &str) -> Result<Response, String> {
+@@ -1120,7 +1123,11 @@ fn send_command_once(cmd: &Value, session: &str) -> Result<Response, String> {
      let mut response_line = String::new();
      reader
          .read_line(&mut response_line)
@@ -59,7 +77,7 @@ diff --git a/cli/src/connection.rs b/cli/src/connection.rs
  
      serde_json::from_str(&response_line).map_err(|e| format!("Invalid response: {}", e))
  }
-@@ -1130,11 +1138,17 @@ mod tests {
+@@ -1130,11 +1137,17 @@ mod tests {
      use super::*;
      use crate::test_utils::EnvGuard;
  
@@ -79,6 +97,34 @@ diff --git a/cli/src/connection.rs b/cli/src/connection.rs
          );
      }
  
+diff --git a/cli/src/main.rs b/cli/src/main.rs
+--- a/cli/src/main.rs
++++ b/cli/src/main.rs
+@@ -34,7 +34,7 @@ use windows_sys::Win32::System::Threading::OpenProcess;
+ use commands::{attach_ca_cert_to_launch_command, gen_id, parse_command, ParseError};
+ use connection::{
+     cleanup_stale_files, daemon_unreachable, ensure_daemon, get_socket_dir, is_pid_alive,
+-    send_command, walk_daemons, DaemonOptions, Response,
++    send_command, walk_daemons, DaemonOptions, Response, NO_ANSWER_ERROR,
+ };
+ use flags::{clean_args, parse_flags, Flags};
+ use install::run_install;
+@@ -1274,7 +1274,14 @@ fn run_close_all(flags: &Flags) {
+ 
+     for (session, pid) in &sessions {
+         let cmd = json!({ "id": gen_id(), "action": "close" });
+-        match send_command(cmd, session) {
++        let mut answer = send_command(cmd.clone(), session);
++        // A daemon busy with a slow page is not dead, and a repeated close does no harm.
++        for _ in 0..2 {
++            if matches!(&answer, Err(e) if e == NO_ANSWER_ERROR) {
++                answer = send_command(cmd.clone(), session);
++            }
++        }
++        match answer {
+             Ok(resp) if resp.success => closed.push(session.clone()),
+             Ok(resp) => {
+                 let err = resp.error.unwrap_or_else(|| "Unknown error".to_string());
 diff --git a/cli/src/native/a11y/mod.rs b/cli/src/native/a11y/mod.rs
 --- a/cli/src/native/a11y/mod.rs
 +++ b/cli/src/native/a11y/mod.rs
@@ -205,22 +251,26 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
              pending_pointer_release: None,
              auto_dialog: !matches!(
                  env::var("AGENT_BROWSER_NO_AUTO_DIALOG").as_deref(),
-@@ -756,7 +790,7 @@ impl DaemonState {
+@@ -756,9 +790,9 @@ impl DaemonState {
              effective_ca_cert: None,
              network_auto_attach_installed: false,
              engine: env::var("AGENT_BROWSER_ENGINE").unwrap_or_else(|_| "chrome".to_string()),
 -            // README documents 25s, intentionally below the CLI's 30s IPC
 +            // README documents 25s, intentionally below the CLI's 60s IPC
              // read timeout so the daemon reports a proper timeout error
-             // instead of the client dying with EAGAIN and retrying.
+-            // instead of the client dying with EAGAIN and retrying.
++            // instead of the client giving up on the answer.
              default_timeout_ms: env::var("AGENT_BROWSER_DEFAULT_TIMEOUT")
+                 .ok()
+                 .and_then(|s| s.parse::<u64>().ok())
 @@ -1198,6 +1232,51 @@ impl DaemonState {
          self.apply_drained_events(drained).await
      }
  
-+    /// `wait` may still ask a page that is known to be held, so that it sees the next one arrive,
-+    /// and so may the check of a tab that is switched to.
-+    fn mark_held_page(&self, action: &str) {
++    /// While a command runs, what a page that is known to be held cannot take is refused. `wait`
++    /// may still ask it, so that it sees the next page arrive, and so may the check of a tab that
++    /// is switched to.
++    fn refuse_for_held_page(&self, action: &str) {
 +        if let Some(ref browser) = self.browser {
 +            let held = browser
 +                .active_target_id()
@@ -244,7 +294,6 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
 +        let target_id = browser.active_target_id().ok()?;
 +        let navigation = self.pending_navigations.get_mut(target_id)?;
 +        let session_id = browser.active_session_id().ok()?;
-+        browser.client.set_held_session(None);
 +        // An answer means that the end of the page change was missed.
 +        navigation.holds_page = !browser.renderer_responds(session_id, 1_000).await;
 +        if !navigation.holds_page {
@@ -361,23 +410,26 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
  
          DrainedEvents {
              pending_acks,
-@@ -2650,6 +2756,7 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
-     if let Err(e) = state.drain_cdp_events_background().await {
-         return error_response(&id, &super::browser::to_ai_friendly_error(&e));
+@@ -2901,6 +3007,7 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
+         }
      }
-+    state.mark_held_page(action);
  
-     // Keep element resolution in sync with the `frame` selection (see
-     // element::set_active_frame for why this is mirrored).
-@@ -3104,6 +3211,7 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
++    state.refuse_for_held_page(action);
+     let result = match action {
+         "launch" => {
+             let webmcp_enabled = cmd
+@@ -3104,6 +3211,10 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
          None
      };
  
 +    let error = result.as_ref().err().cloned();
++    if let Some(ref browser) = state.browser {
++        browser.client.set_held_session(None);
++    }
      let mut resp = match result {
          Ok(data) => success_response(&id, data),
          Err(e) => error_response(&id, &super::browser::to_ai_friendly_error(&e)),
-@@ -3149,6 +3257,11 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
+@@ -3149,6 +3260,11 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
              lifecycle_relaunched_browser,
          );
      }
@@ -389,7 +441,7 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
      attach_webmcp_availability(&mut resp, action, state).await;
  
      // Auto-report pending JavaScript dialog so agents know why commands may hang
-@@ -11103,11 +11216,12 @@ async fn handle_har_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
+@@ -11103,11 +11219,12 @@ async fn handle_har_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
          )
          .await?;
      // Also enable Network on cross-origin iframe sessions so their
@@ -404,7 +456,7 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                  "Network.enable",
                  Some(network_enable_params.clone()),
                  Some(iframe_sid.as_str()),
-@@ -14272,6 +14386,60 @@ mod tests {
+@@ -14272,6 +14389,60 @@ mod tests {
          assert!(state.restore_saved_path.is_none());
      }
  
@@ -465,7 +517,7 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
      #[test]
      fn test_explicit_state_load_without_restore_keeps_restore_unconfigured() {
          let mut state = DaemonState::new();
-@@ -17159,7 +17327,7 @@ printf '%s' '{"protocol":"agent-browser.plugin.v1","success":true,"browser":{"cd
+@@ -17159,7 +17330,7 @@ printf '%s' '{"protocol":"agent-browser.plugin.v1","success":true,"browser":{"cd
      fn test_default_timeout_ms_fallback() {
          let env = EnvGuard::new(&["AGENT_BROWSER_DEFAULT_TIMEOUT"]);
          // When AGENT_BROWSER_DEFAULT_TIMEOUT is unset, DaemonState uses the
@@ -705,6 +757,47 @@ diff --git a/cli/src/native/cdp/client.rs b/cli/src/native/cdp/client.rs
  
          Ok(response.result.unwrap_or(Value::Null))
      }
+@@ -814,6 +844,40 @@ mod tests {
+         server.await.unwrap();
+     }
+ 
++    #[tokio::test]
++    async fn a_held_page_is_not_sent_what_needs_its_document() {
++        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let url = format!("ws://{}", listener.local_addr().unwrap());
++        let server = tokio::spawn(async move {
++            let (stream, _) = listener.accept().await.unwrap();
++            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
++            let mut methods = Vec::new();
++            while methods.len() < 4 {
++                let text = ws.next().await.unwrap().unwrap().into_text().unwrap();
++                let command = serde_json::from_str::<Value>(&text).unwrap();
++                methods.push(command["method"].as_str().unwrap().to_string());
++                let answer = json!({"id": command["id"], "result": {}}).to_string();
++                ws.send(Message::Text(answer)).await.unwrap();
++            }
++            methods
++        });
++
++        let client = CdpClient::connect(&url).await.unwrap();
++        client.set_held_session(Some("held".to_string()));
++        let refused = client.send_command("Runtime.evaluate", None, Some("held"));
++        assert_eq!(refused.await.unwrap_err(), PAGE_HELD_ERROR);
++        for (method, session) in [
++            ("Runtime.evaluate", "other"),
++            ("Network.getCookies", "held"),
++            ("Page.navigate", "held"),
++            ("DOM.enable", "held"),
++        ] {
++            let answer = client.send_command(method, None, Some(session)).await;
++            assert!(answer.is_ok(), "{method}");
++        }
++        assert_eq!(server.await.unwrap().len(), 4);
++    }
++
+     #[tokio::test]
+     async fn malformed_response_fails_only_its_top_level_pending_command() {
+         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
 diff --git a/cli/src/native/recording.rs b/cli/src/native/recording.rs
 --- a/cli/src/native/recording.rs
 +++ b/cli/src/native/recording.rs
@@ -901,3 +994,15 @@ diff --git a/cli/src/native/snapshot.rs b/cli/src/native/snapshot.rs
                  }
              }
          }
+diff --git a/cli/src/native/state.rs b/cli/src/native/state.rs
+--- a/cli/src/native/state.rs
++++ b/cli/src/native/state.rs
+@@ -253,6 +253,8 @@ pub async fn save_state(
+     session_id_str: &str,
+     visited_origins: &HashSet<String>,
+ ) -> Result<String, String> {
++    // Refused, the page's storage would be missing from the saved state without a word.
++    client.set_held_session(None);
+     let cookies = cookies::get_all_cookies(client, session_id).await?;
+ 
+     let origin_js = r#"(() => {
