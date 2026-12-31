@@ -144,7 +144,16 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                      let session_matches = if let Some(ref browser) = self.browser {
                          event.session_id.as_deref() == browser.active_session_id().ok()
                      } else {
-@@ -11103,11 +11126,12 @@ async fn handle_har_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
+@@ -2165,6 +2188,8 @@ impl DaemonState {
+         if !attached_page_target_ids.is_empty() {
+             new_targets.retain(|te| !attached_page_target_ids.contains(&te.target_info.target_id));
+         }
++        // Registering it now would leave a closed page among the tabs for good.
++        attached_page_sessions.retain(|(target, _)| !destroyed_targets.contains(&target.target_id));
+ 
+         DrainedEvents {
+             pending_acks,
+@@ -11103,11 +11128,12 @@ async fn handle_har_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
          )
          .await?;
      // Also enable Network on cross-origin iframe sessions so their
@@ -159,6 +168,43 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                  "Network.enable",
                  Some(network_enable_params.clone()),
                  Some(iframe_sid.as_str()),
+@@ -14272,6 +14298,36 @@ mod tests {
+         assert!(state.restore_saved_path.is_none());
+     }
+ 
++    #[test]
++    fn a_page_that_opened_and_closed_between_two_drains_is_not_a_tab() {
++        let (tx, rx) = broadcast::channel(16);
++        let mut state = DaemonState::new();
++        state.event_rx = Some(rx);
++        let attached = |target: &str| CdpEvent {
++            method: "Target.attachedToTarget".to_string(),
++            params: json!({
++                "sessionId": format!("session-{target}"),
++                "targetInfo": {"targetId": target, "type": "page", "title": "", "url": "http://localhost/", "attached": true},
++                "waitingForDebugger": false
++            }),
++            session_id: None,
++        };
++        let _ = tx.send(attached("closed"));
++        let _ = tx.send(attached("open"));
++        let _ = tx.send(CdpEvent {
++            method: "Target.targetDestroyed".to_string(),
++            params: json!({"targetId": "closed"}),
++            session_id: None,
++        });
++        let drained = state.drain_cdp_events();
++        let pages: Vec<_> = drained
++            .attached_page_sessions
++            .iter()
++            .map(|(page, _)| page.target_id.as_str())
++            .collect();
++        assert_eq!(pages, ["open"]);
++    }
++
+     #[test]
+     fn test_explicit_state_load_without_restore_keeps_restore_unconfigured() {
+         let mut state = DaemonState::new();
 diff --git a/cli/src/native/browser.rs b/cli/src/native/browser.rs
 --- a/cli/src/native/browser.rs
 +++ b/cli/src/native/browser.rs
