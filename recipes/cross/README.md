@@ -267,9 +267,9 @@ Device-verified 2026-08-16 on Pong (A065, Android 16), running inside the launch
   Now `snapshot` says which frame does not answer. A page that opens elsewhere and asks at once held up
   the running command by a minute; it is no longer waited for either. `goto` reports a page as opened
   5 s after DOMContentLoaded; it failed after 25 s when one picture or frame never came. When a server
-  has not answered 30 s after a `goto` or a click, the error says so, and later commands to that page
-  give up after 3 s each instead of 30 s until it does. The command line waits 45 s for the helper
-  instead of 30 s: a command that took slightly longer was sent, and done, up to five times.
+  has not answered 30 s after a `goto` or a click, the error says so, and until it does later commands
+  that need the page are refused after 1 s, not sent; each waited 30 s before, and ran on the next page.
+  And a command that took a little over 30 s was sent, and done, up to five times: now it is sent once.
 - Both Rust builds use the stable toolchain, not the 1.93.1 `pixel/engine/rust-toolchain.toml`
   names.
 - `terminal-browser upgrade` is refused by the launcher script (it would install upstream's glibc
