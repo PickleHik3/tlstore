@@ -9,8 +9,8 @@ set -euo pipefail
 
 FASTFETCH_URL="https://github.com/fastfetch-cli/fastfetch.git"
 # scripts/upstream-watch.sh moves the pins below to upstream's latest release; keep their shape.
-FASTFETCH_COMMIT="ec3902f5083caeb3caf8484c7759f76d9cf256ad"   # v2.73.1
-FASTFETCH_VERSION="2.73.1"
+FASTFETCH_COMMIT="870cc8e7d337495037994b16e1e39f109ca1bd30"   # v2.74.0
+FASTFETCH_VERSION="2.74.0"
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PATCH="$SCRIPT_DIR/../termux/fastfetch/0001-animate-by-default.patch"
 
