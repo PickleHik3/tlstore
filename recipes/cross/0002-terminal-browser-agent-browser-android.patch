@@ -32,6 +32,31 @@ diff --git a/cli/src/native/a11y/mod.rs b/cli/src/native/a11y/mod.rs
              .and_then(|result| result.get("frameTree").cloned())
          else {
              continue;
+@@ -584,11 +590,19 @@ async fn collect_isolated_frame_contexts(
+     // JavaScript globals.
+     let top_context = create_isolated_frame_context(client, top_target, AUDIT_WORLD_NAME).await?;
+     let mut contexts = HashMap::from([(top_frame_id.to_string(), top_context)]);
+-    for target in frame_targets {
+-        if target.frame_id == top_frame_id {
+-            continue;
+-        }
+-        if let Ok(context) = create_isolated_frame_context(client, target, AUDIT_WORLD_NAME).await {
++    let children: Vec<_> = frame_targets
++        .iter()
++        .filter(|target| target.frame_id != top_frame_id)
++        .collect();
++    let worlds = futures_util::future::join_all(children.iter().map(|target| {
++        tokio::time::timeout(
++            FRAME_ANSWER,
++            create_isolated_frame_context(client, target, AUDIT_WORLD_NAME),
++        )
++    }))
++    .await;
++    for (target, world) in children.into_iter().zip(worlds) {
++        if let Ok(Ok(context)) = world {
+             contexts.insert(target.frame_id.clone(), context);
+         }
+     }
 diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
 --- a/cli/src/native/actions.rs
 +++ b/cli/src/native/actions.rs
@@ -89,6 +114,21 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                      let session_matches = if let Some(ref browser) = self.browser {
                          event.session_id.as_deref() == browser.active_session_id().ok()
                      } else {
+@@ -11103,11 +11118,12 @@ async fn handle_har_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
+         )
+         .await?;
+     // Also enable Network on cross-origin iframe sessions so their
+-    // requests are captured in the HAR output.
++    // requests are captured in the HAR output. Without waiting: a dialog in
++    // another page can stop a frame.
+     for iframe_sid in &state.active_iframe_sessions {
+         let _ = mgr
+             .client
+-            .send_command(
++            .send_command_no_wait(
+                 "Network.enable",
+                 Some(network_enable_params.clone()),
+                 Some(iframe_sid.as_str()),
 diff --git a/cli/src/native/browser.rs b/cli/src/native/browser.rs
 --- a/cli/src/native/browser.rs
 +++ b/cli/src/native/browser.rs
@@ -156,6 +196,32 @@ diff --git a/cli/src/native/cdp/client.rs b/cli/src/native/cdp/client.rs
  pub struct CdpClient {
      ws_tx: WsTx,
      socket: socket2::Socket,
+diff --git a/cli/src/native/recording.rs b/cli/src/native/recording.rs
+--- a/cli/src/native/recording.rs
++++ b/cli/src/native/recording.rs
+@@ -8,7 +8,7 @@ use std::time::Duration;
+ use tokio::io::AsyncWriteExt;
+ use tokio::sync::{mpsc, oneshot};
+ 
+-use super::cdp::client::CdpClient;
++use super::cdp::client::{CdpClient, FRAME_ANSWER};
+ use super::cdp::types::{AttachToTargetParams, AttachToTargetResult};
+ 
+ /// Capture rate used when the caller does not ask for one. 30 fps reads as
+@@ -256,8 +256,11 @@ pub async fn ensure_cursor_overlays(
+     let mut installed = overlays.lock().await;
+     for session in sessions {
+         if !installed.contains_key(session) {
+-            let overlay = CursorOverlay::install(client, session).await?;
+-            installed.insert(session.clone(), overlay);
++            // A frame that does not answer goes without the cursor, the recording goes on.
++            let install = CursorOverlay::install(client, session);
++            if let Ok(overlay) = tokio::time::timeout(FRAME_ANSWER, install).await {
++                installed.insert(session.clone(), overlay?);
++            }
+         }
+     }
+     Ok(())
 diff --git a/cli/src/native/snapshot.rs b/cli/src/native/snapshot.rs
 --- a/cli/src/native/snapshot.rs
 +++ b/cli/src/native/snapshot.rs
