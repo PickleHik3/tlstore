@@ -1,3 +1,130 @@
+diff --git a/cli/src/connection.rs b/cli/src/connection.rs
+--- a/cli/src/connection.rs
++++ b/cli/src/connection.rs
+@@ -4,7 +4,7 @@ use serde_json::{json, Value};
+ use std::env;
+ use std::fs;
+ use std::hash::{Hash, Hasher};
+-use std::io::{BufRead, BufReader, Read, Write};
++use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+ use std::net::TcpStream;
+ use std::path::PathBuf;
+ use std::process::{Command, Stdio};
+@@ -1011,7 +1011,7 @@ fn connect(session: &str) -> Result<Connection, String> {
+ }
+ 
+ pub fn send_command(cmd: Value, session: &str) -> Result<Response, String> {
+-    // Retry logic for transient errors (EAGAIN/EWOULDBLOCK/connection issues)
++    // Retry logic for transient errors (connection issues)
+     const MAX_RETRIES: u32 = 5;
+     const RETRY_DELAY_MS: u64 = 200;
+ 
+@@ -1043,7 +1043,7 @@ pub fn send_command(cmd: Value, session: &str) -> Result<Response, String> {
+ 
+ /// Check if an error is transient and worth retrying against the SAME daemon.
+ /// Transient errors include:
+-/// - EAGAIN/EWOULDBLOCK (os error 35 on macOS, 11 on Linux)
++/// - EAGAIN/EWOULDBLOCK (os error 35 on macOS, 11 on Linux) while sending
+ /// - EOF errors (daemon closed connection before responding)
+ /// - Connection reset/broken pipe (daemon crashed or restarting)
+ ///
+@@ -1082,17 +1082,17 @@ fn has_os_error(error: &str, code: u32) -> bool {
+     error.contains(&format!("(os error {})", code))
+ }
+ 
+-/// Socket read timeout for one request. Ordinary commands get a 30s floor.
++/// Socket read timeout for one request. Ordinary commands get a 60s floor, since the daemon
++/// gives a browser command 30s and `navigate` 25s more for the page.
+ /// Commands carrying an operation timeout (the wait family, which
+ /// parse_command stamps with AGENT_BROWSER_DEFAULT_TIMEOUT when no explicit
+ /// --timeout is given) get that timeout plus margin, so the daemon can report
+-/// a proper operation timeout instead of the client dying with EAGAIN at 30s
+-/// and the retry loop re-sending the whole long-running command.
++/// a proper operation timeout instead of the client giving up at 60s.
+ ///
+ /// The env var is deliberately NOT consulted here. Reading it would apply a
+ /// long wait budget to every command, so a genuinely hung daemon on a simple
+ /// `url`/`title`/`snapshot` call would take the full budget to surface
+-/// instead of 30s. Only commands that actually carry a `timeout` field get
++/// instead of 60s. Only commands that actually carry a `timeout` field get
+ /// the extended budget, and that field is set client-side per invocation,
+ /// avoiding the daemon's spawn-time env snapshot drifting from the client.
+ fn read_timeout_for(cmd: &Value) -> Duration {
+@@ -1100,9 +1100,12 @@ fn read_timeout_for(cmd: &Value) -> Duration {
+     if cmd.get("action").and_then(Value::as_str) == Some("mousemove") {
+         op_ms = op_ms.max(cmd.get("duration").and_then(Value::as_u64).unwrap_or(0));
+     }
+-    Duration::from_millis(op_ms.saturating_add(10_000).max(30_000))
++    Duration::from_millis(op_ms.saturating_add(10_000).max(60_000))
+ }
+ 
++pub const NO_ANSWER_ERROR: &str =
++    "No answer in time. The command may still be running: look at the page before you repeat it.";
++
+ fn send_command_once(cmd: &Value, session: &str) -> Result<Response, String> {
+     let mut stream = connect(session)?;
+ 
+@@ -1120,7 +1123,11 @@ fn send_command_once(cmd: &Value, session: &str) -> Result<Response, String> {
+     let mut response_line = String::new();
+     reader
+         .read_line(&mut response_line)
+-        .map_err(|e| format!("Failed to read: {}", e))?;
++        .map_err(|e| match e.kind() {
++            // Not a transient error: sent again, the command would be done twice.
++            ErrorKind::WouldBlock | ErrorKind::TimedOut => NO_ANSWER_ERROR.to_string(),
++            _ => format!("Failed to read: {}", e),
++        })?;
+ 
+     serde_json::from_str(&response_line).map_err(|e| format!("Invalid response: {}", e))
+ }
+@@ -1130,11 +1137,17 @@ mod tests {
+     use super::*;
+     use crate::test_utils::EnvGuard;
+ 
++    #[test]
++    fn a_command_that_got_no_answer_in_time_is_not_sent_again() {
++        assert!(!is_transient_error(NO_ANSWER_ERROR));
++        assert!(read_timeout_for(&json!({"action": "navigate"})) > Duration::from_secs(55));
++    }
++
+     #[test]
+     fn long_mouse_movement_gets_its_requested_time_budget() {
+         assert_eq!(
+-            read_timeout_for(&json!({"action":"mousemove", "duration": 35_000})),
+-            Duration::from_secs(45)
++            read_timeout_for(&json!({"action":"mousemove", "duration": 65_000})),
++            Duration::from_secs(75)
+         );
+     }
+ 
+diff --git a/cli/src/main.rs b/cli/src/main.rs
+--- a/cli/src/main.rs
++++ b/cli/src/main.rs
+@@ -34,7 +34,7 @@ use windows_sys::Win32::System::Threading::OpenProcess;
+ use commands::{attach_ca_cert_to_launch_command, gen_id, parse_command, ParseError};
+ use connection::{
+     cleanup_stale_files, daemon_unreachable, ensure_daemon, get_socket_dir, is_pid_alive,
+-    send_command, walk_daemons, DaemonOptions, Response,
++    send_command, walk_daemons, DaemonOptions, Response, NO_ANSWER_ERROR,
+ };
+ use flags::{clean_args, parse_flags, Flags};
+ use install::run_install;
+@@ -1274,7 +1274,14 @@ fn run_close_all(flags: &Flags) {
+ 
+     for (session, pid) in &sessions {
+         let cmd = json!({ "id": gen_id(), "action": "close" });
+-        match send_command(cmd, session) {
++        let mut answer = send_command(cmd.clone(), session);
++        // A daemon busy with a slow page is not dead, and a repeated close does no harm.
++        for _ in 0..2 {
++            if matches!(&answer, Err(e) if e == NO_ANSWER_ERROR) {
++                answer = send_command(cmd.clone(), session);
++            }
++        }
++        match answer {
+             Ok(resp) if resp.success => closed.push(session.clone()),
+             Ok(resp) => {
+                 let err = resp.error.unwrap_or_else(|| "Unknown error".to_string());
 diff --git a/cli/src/native/a11y/mod.rs b/cli/src/native/a11y/mod.rs
 --- a/cli/src/native/a11y/mod.rs
 +++ b/cli/src/native/a11y/mod.rs
@@ -60,7 +187,169 @@ diff --git a/cli/src/native/a11y/mod.rs b/cli/src/native/a11y/mod.rs
 diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
 --- a/cli/src/native/actions.rs
 +++ b/cli/src/native/actions.rs
-@@ -1253,6 +1253,15 @@ impl DaemonState {
+@@ -196,6 +196,101 @@ pub enum BackendType {
+     WebDriver,
+ }
+ 
++/// A page change that still waits for the server's first answer.
++#[derive(Debug, Clone)]
++struct PendingNavigation {
++    url: String,
++    /// A command has run out of time on it, so those in `NEEDS_DOCUMENT` are refused.
++    holds_page: bool,
++}
++
++const TRY_AGAIN: &str = "Wait and try again, or open another address.";
++const MAY_STILL_RUN: &str = "This command may still run then: wait and look at the page before you repeat it, or open another address.";
++
++const NEEDS_DOCUMENT: &[&str] = &[
++    "addscript",
++    "addstyle",
++    "back",
++    "boundingbox",
++    "check",
++    "clear",
++    "click",
++    "clipboard",
++    "content",
++    "count",
++    "dblclick",
++    "dispatch",
++    "drag",
++    "evalhandle",
++    "evaluate",
++    "fill",
++    "find",
++    "focus",
++    "forward",
++    "getattribute",
++    "getbyalttext",
++    "getbylabel",
++    "getbyplaceholder",
++    "getbyrole",
++    "getbytestid",
++    "getbytext",
++    "getbytitle",
++    "gettext",
++    "highlight",
++    "hover",
++    "innerhtml",
++    "innertext",
++    "inputvalue",
++    "ischecked",
++    "isenabled",
++    "isvisible",
++    "multiselect",
++    "nth",
++    "pushstate",
++    "react_tree",
++    "scroll",
++    "scrollintoview",
++    "select",
++    "selectall",
++    "setvalue",
++    "snapshot",
++    "storage_clear",
++    "storage_get",
++    "storage_set",
++    "styles",
++    "tap",
++    "title",
++    "type",
++    "uncheck",
++    "upload",
++    "url",
++    "webmcp_invoke",
++    "webmcp_list",
++];
++
++fn track_navigation(pending: &mut HashMap<String, PendingNavigation>, event: &CdpEvent) {
++    let text = |key: &str| event.params.get(key).and_then(Value::as_str);
++    match event.method.as_str() {
++        "Page.frameStartedNavigating" => {
++            if let (Some(frame_id), Some(url)) = (text("frameId"), text("url")) {
++                let navigation = PendingNavigation {
++                    url: url.to_string(),
++                    holds_page: false,
++                };
++                pending.insert(frame_id.to_string(), navigation);
++            }
++        }
++        "Page.frameStoppedLoading" | "Page.frameDetached" => {
++            pending.remove(text("frameId").unwrap_or_default());
++        }
++        "Page.frameNavigated" => {
++            let frame_id = event.params.pointer("/frame/id").and_then(Value::as_str);
++            pending.remove(frame_id.unwrap_or_default());
++        }
++        _ => {}
++    }
++}
++
+ #[derive(Debug, Clone, Default)]
+ pub struct PendingDialog {
+     pub dialog_type: String,
+@@ -616,6 +711,8 @@ pub struct DaemonState {
+     pub input_mode: String,
+     /// Tracks the currently open JavaScript dialog (alert/confirm/prompt), if any.
+     pub pending_dialog: Option<PendingDialog>,
++    /// By frame ID, which for a page is its target ID.
++    pending_navigations: HashMap<String, PendingNavigation>,
+     /// A mouse button left logically down because a dialog opened between
+     /// mousePressed and mouseReleased; released when the dialog is resolved.
+     pub pending_pointer_release: Option<super::interaction::PendingRelease>,
+@@ -744,6 +841,7 @@ impl DaemonState {
+             mouse_state: MouseState::default(),
+             input_mode: "instant".to_string(),
+             pending_dialog: None,
++            pending_navigations: HashMap::new(),
+             pending_pointer_release: None,
+             auto_dialog: !matches!(
+                 env::var("AGENT_BROWSER_NO_AUTO_DIALOG").as_deref(),
+@@ -756,9 +854,9 @@ impl DaemonState {
+             effective_ca_cert: None,
+             network_auto_attach_installed: false,
+             engine: env::var("AGENT_BROWSER_ENGINE").unwrap_or_else(|_| "chrome".to_string()),
+-            // README documents 25s, intentionally below the CLI's 30s IPC
++            // README documents 25s, intentionally below the CLI's 60s IPC
+             // read timeout so the daemon reports a proper timeout error
+-            // instead of the client dying with EAGAIN and retrying.
++            // instead of the client giving up on the answer.
+             default_timeout_ms: env::var("AGENT_BROWSER_DEFAULT_TIMEOUT")
+                 .ok()
+                 .and_then(|s| s.parse::<u64>().ok())
+@@ -1198,6 +1296,30 @@ impl DaemonState {
+         self.apply_drained_events(drained).await
+     }
+ 
++    fn active_page_is_held(&self) -> bool {
++        self.browser
++            .as_ref()
++            .and_then(|browser| browser.active_target_id().ok())
++            .and_then(|target_id| self.pending_navigations.get(target_id))
++            .is_some_and(|navigation| navigation.holds_page)
++    }
++
++    /// The error to give when the active page waits for a server that has not answered.
++    async fn held_page_error(&mut self, advice: &str) -> Option<String> {
++        let browser = self.browser.as_ref()?;
++        let target_id = browser.active_target_id().ok()?;
++        let navigation = self.pending_navigations.get_mut(target_id)?;
++        let session_id = browser.active_session_id().ok()?;
++        // An answer means that the page has just arrived, or that its arrival was missed.
++        navigation.holds_page = !browser.renderer_responds(session_id, 1_000).await;
++        navigation.holds_page.then(|| {
++            format!(
++                "{} has not answered yet, and this page cannot be used until it does. {advice}",
++                navigation.url
++            )
++        })
++    }
++
+     async fn refresh_active_iframe_sessions(&mut self) {
+         let Some(ref browser) = self.browser else {
+             self.active_iframe_sessions.clear();
+@@ -1253,6 +1375,15 @@ impl DaemonState {
              let controls_active = filter.is_some() || has_proxy_creds;
              let setup_result = if let Some(ref mgr) = self.browser {
                  async {
@@ -76,7 +365,7 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                      mgr.prepare_domains_pub(iframe_sid).await?;
                      let _ = mgr
                          .client
-@@ -1262,15 +1271,13 @@ impl DaemonState {
+@@ -1262,15 +1393,13 @@ impl DaemonState {
                          .client
                          .send_command_no_params("Accessibility.enable", Some(iframe_sid.as_str()))
                          .await;
@@ -99,7 +388,7 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                      mgr.resume_if_waiting_pub(iframe_sid).await
                  }
                  .await
-@@ -1296,8 +1303,10 @@ impl DaemonState {
+@@ -1296,8 +1425,10 @@ impl DaemonState {
              let controls_active = filter.is_some() || has_proxy_creds;
              let setup_result = if let Some(ref mut mgr) = self.browser {
                  async {
@@ -112,7 +401,7 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                          install_network_controls_for_session(
                              &mgr.client,
                              page_sid,
-@@ -1433,8 +1442,10 @@ impl DaemonState {
+@@ -1433,8 +1564,10 @@ impl DaemonState {
                              None,
                          )
                          .await?;
@@ -125,10 +414,12 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                          install_network_controls_for_session(
                              &mgr.client,
                              &attach.session_id,
-@@ -1764,6 +1775,18 @@ impl DaemonState {
+@@ -1764,6 +1897,20 @@ impl DaemonState {
                          _ => {}
                      }
  
++                    track_navigation(&mut self.pending_navigations, &event);
++
 +                    // A dialog can close, answered by someone else, after its tab stopped being
 +                    // the active one.
 +                    if event.method == "Page.javascriptDialogClosed"
@@ -144,7 +435,7 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                      let session_matches = if let Some(ref browser) = self.browser {
                          event.session_id.as_deref() == browser.active_session_id().ok()
                      } else {
-@@ -2165,6 +2188,8 @@ impl DaemonState {
+@@ -2165,6 +2312,8 @@ impl DaemonState {
          if !attached_page_target_ids.is_empty() {
              new_targets.retain(|te| !attached_page_target_ids.contains(&te.target_info.target_id));
          }
@@ -153,7 +444,47 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
  
          DrainedEvents {
              pending_acks,
-@@ -11103,11 +11128,12 @@ async fn handle_har_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
+@@ -2901,6 +3050,13 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
+         }
+     }
+ 
++    // Chrome would keep these for a page that is held and run them all on the next one.
++    if NEEDS_DOCUMENT.contains(&action) && state.active_page_is_held() {
++        if let Some(error) = state.held_page_error(TRY_AGAIN).await {
++            return error_response(&id, &error);
++        }
++    }
++
+     let result = match action {
+         "launch" => {
+             let webmcp_enabled = cmd
+@@ -3104,6 +3260,7 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
+         None
+     };
+ 
++    let error = result.as_ref().err().cloned();
+     let mut resp = match result {
+         Ok(data) => success_response(&id, data),
+         Err(e) => error_response(&id, &super::browser::to_ai_friendly_error(&e)),
+@@ -3149,6 +3306,17 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
+             lifecycle_relaunched_browser,
+         );
+     }
++    if let Some(error) = error.filter(|error| error.contains("CDP command timed out")) {
++        let may_still_run = error.contains("timed out: Runtime.");
++        let advice = if may_still_run {
++            MAY_STILL_RUN
++        } else {
++            TRY_AGAIN
++        };
++        if let Some(error) = state.held_page_error(advice).await {
++            resp["error"] = json!(error);
++        }
++    }
+     attach_webmcp_availability(&mut resp, action, state).await;
+ 
+     // Auto-report pending JavaScript dialog so agents know why commands may hang
+@@ -11103,11 +11271,12 @@ async fn handle_har_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
          )
          .await?;
      // Also enable Network on cross-origin iframe sessions so their
@@ -168,10 +499,52 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
                  "Network.enable",
                  Some(network_enable_params.clone()),
                  Some(iframe_sid.as_str()),
-@@ -14272,6 +14298,36 @@ mod tests {
+@@ -14272,6 +14441,78 @@ mod tests {
          assert!(state.restore_saved_path.is_none());
      }
  
++    #[test]
++    fn a_page_change_is_pending_until_the_server_answers_or_it_is_stopped() {
++        let mut pending = HashMap::new();
++        let mut step = |method: &str, params: Value| {
++            let event = CdpEvent {
++                method: method.to_string(),
++                params,
++                session_id: Some("s".to_string()),
++            };
++            track_navigation(&mut pending, &event);
++            pending.get("page").map(|n| n.url.clone())
++        };
++        let started = "Page.frameStartedNavigating";
++        let a = json!({"frameId": "page", "url": "http://a/"});
++        let b = json!({"frameId": "page", "url": "http://b/"});
++
++        assert_eq!(step(started, a.clone()).as_deref(), Some("http://a/"));
++        assert!(step("Page.frameStoppedLoading", json!({"frameId": "frame"})).is_some());
++        assert_eq!(step(started, b).as_deref(), Some("http://b/"));
++        assert!(step("Page.frameNavigated", json!({"frame": {"id": "page"}})).is_none());
++        assert!(step(started, a).is_some());
++        assert!(step("Page.frameStoppedLoading", json!({"frameId": "page"})).is_none());
++    }
++
++    #[test]
++    fn a_held_page_can_still_be_left_waited_for_and_saved() {
++        for action in [
++            "navigate",
++            "a11y",
++            "reload",
++            "wait",
++            "waitforurl",
++            "tab_switch",
++            "tab_close",
++            "close",
++            "state_save",
++        ] {
++            assert!(!NEEDS_DOCUMENT.contains(&action), "{action}");
++        }
++        assert!(NEEDS_DOCUMENT.contains(&"evaluate"));
++    }
++
 +    #[test]
 +    fn a_page_that_opened_and_closed_between_two_drains_is_not_a_tab() {
 +        let (tx, rx) = broadcast::channel(16);
@@ -205,6 +578,15 @@ diff --git a/cli/src/native/actions.rs b/cli/src/native/actions.rs
      #[test]
      fn test_explicit_state_load_without_restore_keeps_restore_unconfigured() {
          let mut state = DaemonState::new();
+@@ -17159,7 +17400,7 @@ printf '%s' '{"protocol":"agent-browser.plugin.v1","success":true,"browser":{"cd
+     fn test_default_timeout_ms_fallback() {
+         let env = EnvGuard::new(&["AGENT_BROWSER_DEFAULT_TIMEOUT"]);
+         // When AGENT_BROWSER_DEFAULT_TIMEOUT is unset, DaemonState uses the
+-        // documented 25s default (below the CLI's 30s IPC read timeout).
++        // documented 25s default (below the CLI's 60s IPC read timeout).
+         env.remove("AGENT_BROWSER_DEFAULT_TIMEOUT");
+         let state = DaemonState::new();
+         assert_eq!(state.default_timeout_ms, 25_000);
 diff --git a/cli/src/native/browser.rs b/cli/src/native/browser.rs
 --- a/cli/src/native/browser.rs
 +++ b/cli/src/native/browser.rs
@@ -241,6 +623,15 @@ diff --git a/cli/src/native/browser.rs b/cli/src/native/browser.rs
      pub async fn resume_if_waiting_pub(&self, session_id: &str) -> Result<(), String> {
          self.resume_if_waiting(session_id).await
      }
+@@ -871,7 +897,7 @@ impl BrowserManager {
+     /// Whether the tab's renderer answers a renderer-bound command within
+     /// `timeout_ms`. A discarded tab keeps its CDP session but has no
+     /// renderer to reply (#1528). A CDP error still counts as responding.
+-    async fn renderer_responds(&self, session_id: &str, timeout_ms: u64) -> bool {
++    pub(super) async fn renderer_responds(&self, session_id: &str, timeout_ms: u64) -> bool {
+         tokio::time::timeout(
+             Duration::from_millis(timeout_ms),
+             self.client.send_command(
 @@ -1134,9 +1160,14 @@ impl BrowserManager {
          // Only wait for lifecycle events if Chrome created a new loader (full navigation).
          // If loader_id is None, it was a same-document navigation (e.g., hash routing)

@@ -21,7 +21,8 @@
 #                         The patch also makes it forget a question that was answered
 #                         while it was on another tab, and not wait for a frame or a new
 #                         page that does not answer (a question can stop it), nor in
-#                         goto for a picture that never comes
+#                         goto for a picture that never comes, nor again and again for a
+#                         server that never answers, and not send a slow command twice
 #   bin/terminal-browser  upstream's launcher, plus: `upgrade` is refused (tlstore updates this
 #                         copy) and telemetry is off unless the user opts back in
 #
