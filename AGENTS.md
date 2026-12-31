@@ -68,6 +68,8 @@ for x86_64 itself and for other Android versions.
 
 - Lease it first (`ad -s htc lease acquire --for MINUTES "what for"`). If someone else has it, wait or
   ask; do not fall back to an emulator without saying so in the report.
+- Bring the launcher to the front first. Android 15 gives an app in the background no network, and
+  everything in Termux then fails with "Could not resolve host".
 - Save the package list before you install anything, and leave the phone as you found it.
 - The Pong is the user's own phone, not a test device.
 
