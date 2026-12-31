@@ -261,7 +261,9 @@ Device-verified 2026-08-16 on Pong (A065, Android 16), running inside the launch
   `0002-terminal-browser-agent-browser-android.patch`. Rust's `target_os` is `android` here, not
   `linux`, so agent-browser takes the fallbacks upstream wrote for other systems; the patch adds
   the one it forgot (a Playwright cache path). It also makes agent-browser forget a question that was
-  answered while it was on another tab; it used to refuse that page's next command.
+  answered while it was on another tab; it used to refuse that page's next command. And it does not
+  wait long for an embedded frame that a question in another page stops: the first command and every
+  `snapshot` took a minute there. Now `snapshot` says which frame does not answer.
 - Both Rust builds use the stable toolchain, not the 1.93.1 `pixel/engine/rust-toolchain.toml`
   names.
 - `terminal-browser upgrade` is refused by the launcher script (it would install upstream's glibc
